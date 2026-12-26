@@ -36,6 +36,8 @@ data class AlbumItem(
     val coverUrl: String?,
     val sideCount: Int,
     val playCount: Int,
+    /** Litery stron, które aplikacja umie już rozpoznać, w kolejności alfabetycznej. */
+    val learnedSides: List<Char>,
 )
 
 data class HistoryItem(
@@ -48,14 +50,25 @@ data class HistoryItem(
     val playedAtMs: Long,
 )
 
-/** Listy od najnowszych. */
-data class StartUi(val login: LoginUi, val recent: List<AlbumItem>, val albums: List<AlbumItem>)
+/** Listy od najnowszych. [canListen]: jest co najmniej jedna nauczona strona, więc „Słuchaj” ma sens. */
+data class StartUi(
+    val login: LoginUi,
+    val recent: List<AlbumItem>,
+    val albums: List<AlbumItem>,
+    val canListen: Boolean,
+)
 
 /** Albumy alfabetycznie według wykonawcy, historia od najnowszych. */
 data class CollectionUi(val albums: List<AlbumItem>, val history: List<HistoryItem>)
 
-/** [playingUri]: utwór z tej płyty, który właśnie gra. Null także na pauzie. */
-data class AlbumUi(val album: Album, val sides: List<Side>, val playCount: Int, val playingUri: String?)
+/** [playingUri]: utwór z tej płyty, który właśnie gra. Null także na pauzie. [learnedSides]: litery stron. */
+data class AlbumUi(
+    val album: Album,
+    val sides: List<Side>,
+    val playCount: Int,
+    val playingUri: String?,
+    val learnedSides: Set<Char>,
+)
 
 data class SearchUi(val query: String, val state: SearchState)
 
@@ -121,6 +134,78 @@ data class PlayerUi(
 
 data class DeviceItem(val id: String, val name: String)
 
+enum class MicProblem {
+    /** Brak zgody na mikrofon. */
+    DENIED,
+
+    /** Mikrofonu używa inna aplikacja, np. trwa rozmowa. */
+    BUSY,
+}
+
+/** Rozpoznawanie płyty po „Słuchaj”. Po rozpoznaniu otwiera się odtwarzacz, więc nie ma tu stanu sukcesu. */
+sealed interface ListenUi {
+    /** Mikrofon działa, ale nie słychać jeszcze muzyki. */
+    data object Waiting : ListenUi
+    data object Listening : ListenUi
+    data object Unknown : ListenUi
+    data object NothingHeard : ListenUi
+
+    /** Płyta i strona są pewne, ale miejsce nie. */
+    data class SideOnly(
+        val albumId: String,
+        val title: String,
+        val artist: String,
+        val coverUrl: String?,
+        val side: Char,
+    ) : ListenUi
+    data class Failed(val problem: MicProblem) : ListenUi
+}
+
+/** [nextSide]: następna strona tej płyty, której jeszcze nie nauczono. */
+data class LearnUi(
+    val title: String,
+    val artist: String,
+    val coverUrl: String?,
+    val side: Char,
+    val expectedMs: Long,
+    val state: LearnState,
+    val nextSide: Char?,
+)
+
+sealed interface LearnState {
+    /** Instrukcja przed włączeniem mikrofonu. */
+    data object Ready : LearnState
+
+    /** Mikrofon działa, czeka na muzykę. */
+    data object Waiting : LearnState
+    data class Learning(val heardMs: Long, val isSilent: Boolean) : LearnState
+    data object Learned : LearnState
+
+    /** Muzyka urwała się za wcześnie; nic nie zapisano. */
+    data class Interrupted(val heardMs: Long) : LearnState
+    data object NothingHeard : LearnState
+    data class Failed(val problem: MicProblem) : LearnState
+}
+
+/** Ręczna poprawka początków utworów na nauczonej stronie. */
+data class BoundariesUi(val title: String, val side: Char, val tracks: List<BoundaryItem>)
+
+/** Początek można przesuwać tylko w granicach [minMs]..[maxMs], żeby utwory się nie zamieniły. */
+data class BoundaryItem(val title: String, val startMs: Long, val minMs: Long, val maxMs: Long)
+
+sealed interface BackupUi {
+    data object Idle : BackupUi
+    data object Working : BackupUi
+    data class Exported(val albumCount: Int) : BackupUi
+    data class Imported(val albumCount: Int) : BackupUi
+
+    /** Nie udało się zapisać albo odczytać pliku, np. brak miejsca. */
+    data object FileFailed : BackupUi
+
+    /** To nie jest kopia kolekcji albo plik jest uszkodzony. Kolekcja się nie zmieniła. */
+    data object Damaged : BackupUi
+}
+
 data class SettingsUi(
     val login: LoginUi,
     /** Null: ten telefon. */
@@ -130,4 +215,5 @@ data class SettingsUi(
     val isLoadingDevices: Boolean,
     val devicesProblem: Problem?,
     val volumePercent: Int,
+    val backup: BackupUi,
 )
