@@ -7,6 +7,8 @@ import pl.winyl.core.Side
 import pl.winyl.core.SpotifyException
 
 internal sealed interface SessionEvent {
+    /** Pierwsze zdarzenie po uruchomieniu; poprzedni proces mógł zginąć w trakcie sesji. */
+    data object Launched : SessionEvent
     data class Start(
         val selection: Selection,
         val trackIndex: Int,
@@ -37,12 +39,27 @@ internal sealed interface Command : SessionEffect {
     /** Głośność zapamiętana przez UI bywa nieaktualna, więc urządzenie jest odczytywane tuż przed startem. */
     data class FindDevice(override val deviceId: String, val volumePercent: Int) : Command
 
+    /** Bez tego ustawienia strona też zagra, więc odmowa nie przerywa startu. */
+    sealed interface Setting : Command
+
     /** [previous] ma tylko ściszenie na czas sesji: to głośność do przywrócenia. */
-    data class SetVolume(override val deviceId: String, val percent: Int, val previous: Int? = null) : Command
-    data class Play(override val deviceId: String, val trackUris: List<String>, val positionMs: Long) : Command
+    data class SetVolume(override val deviceId: String, val percent: Int, val previous: Int? = null) : Setting
+    data class DisableShuffle(override val deviceId: String) : Setting
+    data class DisableRepeat(override val deviceId: String) : Setting
+
+    /** [isRetry]: ponowione, bo losowanie zaczęło stronę od złego utworu. Trzeciej próby nie ma. */
+    data class Play(
+        override val deviceId: String,
+        val trackUris: List<String>,
+        val positionMs: Long,
+        val isRetry: Boolean = false,
+    ) : Command
     data class Pause(override val deviceId: String) : Command
     data class Resume(override val deviceId: String) : Command
 }
+
+/** Do zapisania, zanim wyjdzie polecenie z tego samego kroku; null kasuje wpis. */
+internal data class SaveVolume(val volume: SavedVolume?) : SessionEffect
 
 /** Strona grała wystarczająco długo, by wpisać ją do historii. Najwyżej raz na odsłuch strony. */
 internal data class SideListened(val album: Album, val side: Side) : SessionEffect

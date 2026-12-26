@@ -4,6 +4,7 @@ import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pl.winyl.core.Device
@@ -17,14 +18,15 @@ class SessionPropertyTest {
         val seen = mutableSetOf<String>()
         repeat(3_000) { seed ->
             val random = Random(seed)
-            var session = Session()
+            var memory = if (random.nextInt(4) == 0) SavedVolume(PHONE, USER_VOLUME, QUIET) else null
+            var session = Session(remembered = memory).on(SessionEvent.Launched, 0).session
             var nowMs = 0L
             var starts = 0
             var plays = 0
+            var retries = 0
             var resumePresses = 0
             var resumes = 0
-            var lowerings = 0
-            var restores = 0
+            var hasRestored = false
             var inFlight: Command? = null
             var handedOver = false
 
@@ -32,11 +34,12 @@ class SessionPropertyTest {
                 nowMs += random.nextLong(1, 8_000)
                 val event = randomEvent(random, session, inFlight, nowMs)
                 when (event) {
-                    is SessionEvent.Start -> { starts++; handedOver = false }
+                    is SessionEvent.Start -> { starts++; handedOver = false; hasRestored = false }
                     SessionEvent.Resume -> resumePresses++
                     SessionEvent.CommandDone, is SessionEvent.CommandFailed, is SessionEvent.DeviceFound -> inFlight = null
                     else -> Unit
                 }
+                val wasBusy = session.isBusy
                 val step = session.on(event, nowMs)
                 session = step.session
                 val commands = step.effects.filterIsInstance<Command>()
@@ -45,26 +48,41 @@ class SessionPropertyTest {
                 seen += state.javaClass.simpleName + ((state as? SessionState.Ended)?.reason?.javaClass?.simpleName ?: "")
 
                 assertTrue("najwyżej jedno polecenie w drodze, ziarno $seed", commands.size + (if (inFlight != null) 1 else 0) <= 1)
-                for (command in commands) {
+                for (effect in step.effects) {
+                    if (effect is SaveVolume) memory = effect.volume
+                    val command = effect as? Command ?: continue
                     inFlight = command
                     when (command) {
-                        is Command.Play -> plays++
+                        is Command.Play -> if (command.isRetry) retries++ else plays++
                         is Command.Resume -> resumes++
-                        is Command.SetVolume -> if (command.previous != null) lowerings++ else restores++
-                        is Command.Pause, is Command.FindDevice -> Unit
+                        is Command.SetVolume -> {
+                            // Wpis musi już być zapisany, bo za chwilę proces może nie żyć.
+                            val previous = command.previous ?: command.percent
+                            assertEquals("zapisana głośność, ziarno $seed", previous, memory?.previousPercent)
+                            assertEquals("zapisane urządzenie, ziarno $seed", command.deviceId, memory?.deviceId)
+                            val isRestore = command.previous == null
+                            assertFalse("drugie przywrócenie głośności, ziarno $seed", isRestore && hasRestored)
+                            hasRestored = isRestore
+                        }
+                        else -> Unit
                     }
                     if (handedOver) assertTrue("po oddaniu sterowania $command, ziarno $seed", command is Command.SetVolume)
                 }
+                assertEquals("pamięć, ziarno $seed", session.savedVolume, memory)
                 assertTrue("play bez decyzji użytkownika, ziarno $seed", plays <= starts)
+                assertTrue("play ponowione drugi raz, ziarno $seed", retries <= plays)
                 assertTrue("resume bez decyzji użytkownika, ziarno $seed", resumes <= resumePresses)
-                assertTrue("drugie przywrócenie głośności, ziarno $seed", restores <= lowerings)
-                if (state is SessionState.Active && inFlight == null) {
+                val mustBeBusy = inFlight != null || state is SessionState.Active
+                assertTrue("isBusy zgasło za wcześnie, ziarno $seed", session.isBusy || !mustBeBusy)
+                val mayBeBusy = wasBusy || event is SessionEvent.Start
+                assertTrue("isBusy wróciło samo, ziarno $seed", !session.isBusy || mayBeBusy)
+                if (session.isBusy && inFlight == null) {
                     assertNotNull("sesja bez odczytów, ziarno $seed", session.nextReadAtMs)
                 }
             }
         }
         assertEquals(
-            setOf("Active", "SideFinished", "EndedByUser", "EndedHandedOver", "EndedNotStarted", "EndedFailed"),
+            setOf("Idle", "Active", "SideFinished", "EndedByUser", "EndedHandedOver", "EndedNotStarted", "EndedFailed"),
             seen,
         )
     }
@@ -72,7 +90,7 @@ class SessionPropertyTest {
     private fun randomEvent(random: Random, session: Session, inFlight: Command?, nowMs: Long): SessionEvent {
         val roll = random.nextInt(100)
         return when {
-            roll < 4 || session.state == SessionState.Idle ->
+            roll < 4 || session.state == SessionState.Idle && (!session.isBusy || random.nextInt(4) == 0) ->
                 SessionEvent.Start(
                     side(random.nextInt(2), if (random.nextInt(5) == 0) SPEAKER else PHONE),
                     trackIndex = random.nextInt(2),
@@ -101,7 +119,11 @@ class SessionPropertyTest {
     )
 
     /** Zwykle zgodne z sesją, żeby losowe ciągi dochodziły też do końca strony. */
-    private fun randomPlayback(random: Random, state: SessionState, nowMs: Long): PlaybackState? {
+    private fun randomPlayback(random: Random, state: SessionState, nowMs: Long): PlaybackState? =
+        randomPlace(random, state, nowMs)
+            ?.copy(isShuffling = random.nextInt(5) == 0, isRepeating = random.nextInt(5) == 0)
+
+    private fun randomPlace(random: Random, state: SessionState, nowMs: Long): PlaybackState? {
         val selection = state.selection
         val device = randomDevice(random, selection?.deviceId ?: PHONE).copy(volumePercent = listOf(QUIET, QUIET, QUIET, 60).random(random))
         return when (random.nextInt(12)) {
@@ -111,7 +133,7 @@ class SessionPropertyTest {
             3 -> PlaybackState(randomDevice(random, SPEAKER), true, SIDE_A.tracks[0], 0)
             4 -> PlaybackState(device, true, ALBUM.tracks.random(random), random.nextLong(120_000))
             else -> {
-                val active = state as? SessionState.Active ?: return null
+                val active = state as? SessionState.Active ?: return PlaybackState(device, false, null, 0)
                 val offsetMs = active.offsetMs + if (active.mode == Mode.PLAYING) nowMs - active.measuredAtMs else 0
                 if (offsetMs >= active.selection.side.durationMs) {
                     return PlaybackState(device, random.nextBoolean(), OTHER_MUSIC[0], offsetMs - active.selection.side.durationMs)
@@ -144,6 +166,9 @@ class SessionPropertyTest {
         if (random.nextBoolean()) spotify.autoplay = OTHER_MUSIC
         spotify.autoplayDelayMs = random.nextLong(0, 5_000)
         if (random.nextBoolean()) spotify.userSwitchesTo(null)
+        spotify.shuffle = { it.shuffled(random) }
+        if (random.nextInt(3) == 0) spotify.userShuffles(true)
+        if (random.nextInt(3) == 0) spotify.userRepeats(true)
     }
 
     private fun Fixture.pressSomething(random: Random) {
@@ -178,7 +203,39 @@ class SessionPropertyTest {
                 advance(MINUTE)
                 assertFalse("gra po końcu, ziarno $seed", spotify.isPlaying)
                 assertEquals("głośność, ziarno $seed", USER_VOLUME, spotify.volumeOf(PHONE))
+                assertNull("wpis, ziarno $seed", memory.saved)
+                assertFalse("isBusy, ziarno $seed", runner.isBusy.value)
                 assertEquals(0, time.pendingTimers)
+            }
+        }
+    }
+
+    @Test
+    fun `po zabiciu procesu w dowolnej chwili nastepne uruchomienie oddaje glosnosc`() {
+        repeat(3_000) { seed ->
+            val random = Random(seed)
+            with(randomConditions(random)) {
+                startSide()
+                repeat(random.nextInt(4)) {
+                    advance(random.nextLong(20_000))
+                    pressSomething(random)
+                }
+                advance(random.nextLong(10_000))
+                restartProcess { spotify.userPauses() }
+                assertEquals(SessionState.Idle, state)
+                val startsAgain = random.nextBoolean()
+                if (startsAgain) {
+                    advance(random.nextLong(5_000))
+                    startSide(random.nextInt(2))
+                    advance(random.nextLong(MINUTE))
+                    runner.end()
+                }
+                val sent = commandsDuring { advance(MINUTE) } - Command.SetVolume(PHONE, USER_VOLUME)
+                assertEquals("głośność, ziarno $seed", USER_VOLUME, spotify.volumeOf(PHONE))
+                assertNull("wpis, ziarno $seed", memory.saved)
+                assertFalse("gra, ziarno $seed", spotify.isPlaying)
+                assertFalse("isBusy, ziarno $seed", runner.isBusy.value)
+                if (!startsAgain) assertEquals("ziarno $seed", emptyList<Command>(), sent)
             }
         }
     }
@@ -219,9 +276,13 @@ class SessionPropertyTest {
             val random = Random(seed)
             with(randomConditions(random)) {
                 startSide()
+                var offlineSinceMs: Long? = null
+                var longestOfflineMs = 0L
                 repeat(12) {
                     advance(random.nextLong(MINUTE))
+                    offlineSinceMs?.let { longestOfflineMs = maxOf(longestOfflineMs, time.nowMs - it) }
                     val isOffline = random.nextInt(3) == 0
+                    offlineSinceMs = if (isOffline) offlineSinceMs ?: time.nowMs else null
                     spotify.readError = if (isOffline) noNetwork() else null
                     spotify.commandError = { if (isOffline) noNetwork() else null }
                     if (random.nextBoolean()) pressSomething(random)
@@ -232,13 +293,19 @@ class SessionPropertyTest {
                 advance(2 * MINUTE)
                 // Autoodtwarzania, które ruszyło bez sieci już po sesji, nie da się odróżnić od wyboru użytkownika.
                 // Pauza kończąca sesję nie jest ponawiana w pętli, więc płyta może grać dalej tylko wtedy,
-                // gdy pauza została wysłana i trafiła na brak sieci.
+                // gdy pauza została wysłana i trafiła na brak sieci albo sieci nie było przez cały czas na sprzątanie.
                 val sincePlay = commands.takeLastWhile { it !is Command.Play && it !is Command.Resume }
-                assertTrue("$state, ziarno $seed", spotify.playing !in ALBUM.tracks || Command.Pause(PHONE) in sincePlay)
-                // Przywrócenie, które trafiło na brak sieci, nie jest ponawiane.
-                val lastVolume = commands.filterIsInstance<Command.SetVolume>().lastOrNull()?.percent
-                assertTrue("głośność, ziarno $seed", USER_VOLUME in listOf(spotify.volumeOf(PHONE), lastVolume))
+                assertTrue(
+                    "$state, ziarno $seed",
+                    spotify.playing !in ALBUM.tracks || Command.Pause(PHONE) in sincePlay ||
+                        longestOfflineMs > TIDY_UP_MS - MINUTE,
+                )
+                assertFalse("isBusy, ziarno $seed", runner.isBusy.value)
                 assertEquals(0, time.pendingTimers)
+                // Przywrócenie, które trafiło na brak sieci, nie jest ponawiane, ale czeka na następne uruchomienie.
+                restartProcess { spotify.userPauses() }
+                advance(MINUTE)
+                assertEquals("głośność, ziarno $seed", USER_VOLUME, spotify.volumeOf(PHONE))
             }
         }
     }

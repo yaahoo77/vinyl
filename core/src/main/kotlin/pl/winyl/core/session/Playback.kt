@@ -21,7 +21,7 @@ private const val CROSSFADE_MS = 12_000L
 internal const val END_TOLERANCE_MS = SEEK_TOLERANCE_MS + CROSSFADE_MS
 
 /** O tyle koniec strony może się opóźnić, gdy Spotify buforowało, a my nie mieliśmy odczytów. */
-private const val LATE_END_MS = 60_000L
+internal const val LATE_END_MS = 60_000L
 
 internal fun Track.isSameAs(other: Track): Boolean =
     uri == other.uri ||
@@ -84,28 +84,31 @@ private fun SessionState.Active.candidates(playback: PlaybackState?): List<Index
 
 /** Głośność urządzenia ściszonego na czas sesji. */
 internal data class LoweredVolume(
-    val deviceId: String,
-    val previous: Int,
-    val target: Int,
+    val saved: SavedVolume,
     /** Głośność zgłoszona po naszym poleceniu. Null: jeszcze nie widać, że urządzenie się ściszyło. */
     val applied: Int? = null,
 ) {
     /** Null, gdy użytkownik sam zmienił głośność: wtedy jej nie przywracamy. */
     fun observe(device: Device?): LoweredVolume? {
-        val volume = device?.takeIf { it.id == deviceId }?.volumePercent ?: return this
+        val volume = saved.volumeOn(device) ?: return this
         return when {
             applied != null -> takeIf { abs(volume - applied) <= UNCHANGED_PERCENT }
-            volume.isCloseTo(target) -> copy(applied = volume)
+            volume.isCloseTo(saved.loweredPercent) -> copy(applied = volume)
             else -> this
         }
     }
 
-    fun restore(): Command.SetVolume? = applied?.let { Command.SetVolume(deviceId, previous) }
+    fun restore(): Command.SetVolume? = applied?.let { saved.restore() }
 
     private companion object {
         const val UNCHANGED_PERCENT = 2
     }
 }
+
+internal fun SavedVolume.restore() = Command.SetVolume(deviceId, previousPercent)
+
+/** Null, gdy odczyt nic nie mówi o głośności tego urządzenia. */
+internal fun SavedVolume.volumeOn(device: Device?): Int? = device?.takeIf { it.id == deviceId }?.volumePercent
 
 /** Telefony mają zwykle 15 stopni głośności, więc zgłaszają wartość zaokrągloną do ok. 7%. */
 internal const val SAME_VOLUME_PERCENT = 7

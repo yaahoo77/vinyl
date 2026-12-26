@@ -177,6 +177,22 @@ class SpotifyApiTest {
     }
 
     @Test
+    fun `stan odtwarzania mowi o losowaniu i powtarzaniu`() = runBlocking {
+        fun state(fields: String) = Response(200, """{"is_playing":false,"item":null$fields}""")
+        val expected = mapOf(
+            ""","shuffle_state":true,"repeat_state":"off"""" to (true to false),
+            ""","shuffle_state":false,"repeat_state":"context"""" to (false to true),
+            ""","shuffle_state":false,"repeat_state":"track"""" to (false to true),
+            "" to (false to false),
+        )
+        for ((fields, flags) in expected) {
+            respond = { state(fields) }
+            val state = api.state()!!
+            assertEquals(fields, flags, state.isShuffling to state.isRepeating)
+        }
+    }
+
+    @Test
     fun `stan bez utworu, z odcinkiem i brak aktywnego Spotify`() = runBlocking {
         respond = { Response(200, """{"device":{"id":null},"is_playing":true,"progress_ms":null,"currently_playing_type":"ad","item":null}""") }
         val ad = api.state()!!
@@ -200,6 +216,8 @@ class SpotifyApiTest {
         api.pause("d1")
         api.seek("d1", 60_000)
         api.setVolume("d1", 35)
+        api.disableShuffle("d 1")
+        api.disableRepeat("d1")
         assertEquals(
             listOf(
                 "PUT /v1/me/player/play?device_id=d%201",
@@ -207,6 +225,8 @@ class SpotifyApiTest {
                 "PUT /v1/me/player/pause?device_id=d1",
                 "PUT /v1/me/player/seek?position_ms=60000&device_id=d1",
                 "PUT /v1/me/player/volume?volume_percent=35&device_id=d1",
+                "PUT /v1/me/player/shuffle?state=false&device_id=d%201",
+                "PUT /v1/me/player/repeat?state=off&device_id=d1",
             ),
             server.lines,
         )
@@ -214,7 +234,7 @@ class SpotifyApiTest {
             Json.parseToJsonElement("""{"uris":["spotify:track:a","spotify:track:b"],"position_ms":1500}"""),
             Json.parseToJsonElement(server.requests[0].body),
         )
-        assertEquals(listOf("{}", "", "", ""), server.requests.drop(1).map { it.body })
+        assertEquals(listOf("{}", "", "", "", "", ""), server.requests.drop(1).map { it.body })
         server.requests.forEach {
             assertEquals("application/json", it.headers["Content-type"])
             assertEquals(it.body.toByteArray().size.toString(), it.headers["Content-length"])
@@ -259,10 +279,13 @@ class SpotifyApiTest {
 
         respond = { Response(403, error(403, "Player command failed: Restriction violated", "UNKNOWN")) }
         val restricted = assertFails<SpotifyException.Http> { api.pause("d1") }
-        assertEquals("Spotify: HTTP 403 Player command failed: Restriction violated (UNKNOWN)", restricted.message)
+        assertEquals("Spotify: HTTP 403 Player command failed: Restriction violated", restricted.message)
+        assertEquals("UNKNOWN", restricted.reason)
 
         respond = { Response(403, error(403, "Insufficient client scope")) }
-        assertEquals(403, assertFails<SpotifyException.Http> { api.pause("d1") }.status)
+        val withoutReason = assertFails<SpotifyException.Http> { api.pause("d1") }
+        assertEquals(403, withoutReason.status)
+        assertNull(withoutReason.reason)
     }
 
     @Test

@@ -2,8 +2,10 @@ package pl.winyl.core.session
 
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import pl.winyl.core.Album
 import pl.winyl.core.Side
 import pl.winyl.core.SpotifyException
@@ -21,13 +23,47 @@ val OTHER_MUSIC = listOf(track("x1", 3.0), track("x2", 6.0), track("x3", 4.0), t
 fun side(index: Int, deviceId: String = PHONE) = Selection(ALBUM, listOf(SIDE_A, SIDE_B), index, deviceId)
 fun noNetwork() = SpotifyException.NoNetwork(IOException())
 
+class FakeVolumeMemory(var saved: SavedVolume? = null) : VolumeMemory {
+    override fun load() = saved
+    override fun save(volume: SavedVolume?) {
+        saved = volume
+    }
+}
+
 /** Runner podłączony do udawanego Spotify. */
-internal class Fixture {
+internal class Fixture(saved: SavedVolume? = null) {
     val time = FakeTime()
     val spotify = FakeSpotify(time, ALBUM.tracks + OTHER_MUSIC)
-    val scope = CoroutineScope(time + Job())
+    val memory = FakeVolumeMemory(saved)
     val listened = mutableListOf<Char>()
-    val runner = SessionRunner(scope, spotify, { time.nowMs }, time::sleep) { _, side -> listened += side.letter }
+
+    /** Kolejne wartości isBusy, które zobaczyłaby usługa Androida. */
+    val busyChanges = mutableListOf<Boolean>()
+    lateinit var scope: CoroutineScope
+        private set
+    lateinit var runner: SessionRunner
+        private set
+
+    init {
+        launchProcess()
+    }
+
+    private fun launchProcess() {
+        scope = CoroutineScope(time + Job())
+        runner = SessionRunner(scope, spotify, memory, { time.nowMs }, time::sleep) { _, side ->
+            listened += side.letter
+        }
+        // Bez dyspozytora, żeby widzieć każdą wartość dokładnie w chwili zmiany.
+        scope.launch(Dispatchers.Unconfined) { runner.isBusy.collect { busyChanges += it } }
+    }
+
+    /** System zabija proces bez ostrzeżenia, a użytkownik po chwili uruchamia aplikację od nowa. */
+    fun restartProcess(meanwhile: () -> Unit = {}) {
+        scope.cancel()
+        meanwhile()
+        advance(10_000)
+        launchProcess()
+    }
 
     val state get() = runner.state.value
     val active get() = state as SessionState.Active

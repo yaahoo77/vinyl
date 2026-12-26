@@ -19,6 +19,9 @@ private const val CONFIRM_MS = 10_000L
 /** Tak długo po ciszy na końcu strony Spotify może jeszcze samo włączyć podobne utwory. */
 private const val WATCH_MS = 10_000L
 
+/** Tak długo bez skutku próbujemy sprzątać. Dłużej nie ma sensu trzymać przy życiu całego procesu. */
+internal const val TIDY_UP_MS = 5 * 60_000L
+
 private const val MIN_BACKOFF_MS = 5_000L
 private const val MAX_BACKOFF_MS = 15_000L
 
@@ -31,12 +34,22 @@ internal data class Sent(val command: Command, val expected: SessionState, val c
         return when (command) {
             is Command.SetVolume ->
                 elsewhere || playback?.device?.volumePercent?.isCloseTo(command.percent) ?: true
+            is Command.DisableShuffle -> elsewhere || playback?.isShuffling != true
+            is Command.DisableRepeat -> elsewhere || playback?.isRepeating != true
             is Command.Pause -> elsewhere || playback?.isPlaying != true
             is Command.Play, is Command.Resume ->
                 !elsewhere && playback?.isPlaying == true &&
                     (expected as? SessionState.Active)?.continuedBy(playback, nowMs, START_TOLERANCE_MS) != null
             is Command.FindDevice -> true
         }
+    }
+
+    /** Play zadziałało, ale przez losowanie zaczęło od innego utworu strony, więc trzeba je ponowić. */
+    fun isShuffledIn(playback: PlaybackState?): Boolean {
+        val track = playback?.track ?: return false
+        return command is Command.Play && !command.isRetry &&
+            playback.isPlaying && playback.isShuffling && !playback.isElsewhere(command.deviceId) &&
+            expected.selection?.side?.tracks.orEmpty().any(track::isSameAs)
     }
 }
 
@@ -51,18 +64,32 @@ internal data class Session(
     val queue: List<Command> = emptyList(),
     val sent: Sent? = null,
     val lowered: LoweredVolume? = null,
+    /** Wpis bez potwierdzenia, że głośność wróciła: z zabitego procesu albo po naszym przywracaniu. */
+    val remembered: SavedVolume? = null,
+    /** Po uruchomieniu z wpisem czeka jeden odczyt, który powie, czy urządzenie zostało ściszone. */
+    val isRecovering: Boolean = false,
     /** Urządzenie, na którym może grać muzyka włączona przez nas. */
     val playingOn: String? = null,
     /** Kiedy strona ucichła; ustawione tylko przez czas, w którym może jeszcze ruszyć autoodtwarzanie. */
     val finishedAtMs: Long? = null,
     /** Ostatni odczyt wyglądał na ręczną zmianę. O oddaniu sterowania decyduje drugi z rzędu. */
     val suspected: Boolean = false,
+    /** Ostatni odczyt tej sesji; null, gdy się nie udał albo nic nie grało. */
+    val lastPlayback: PlaybackState? = null,
     val listenedMs: Long = 0,
     /** Odczyt wysłany wcześniej opisuje świat sprzed ostatniego polecenia lub odczytu. */
     val freshAfterMs: Long = Long.MIN_VALUE,
     val lastContactMs: Long = 0,
     val backoffMs: Long = 0,
+    /** Do kiedy próbować sprzątać po sesji; null w jej trakcie i gdy nic nie zostało. */
+    val tidyUpUntilMs: Long? = null,
 ) {
+    /** Sesja trwa albo jest jeszcze co po niej posprzątać. Bez nowej decyzji użytkownika nie wraca do true. */
+    val isBusy: Boolean get() = state is SessionState.Active || sent != null || nextReadAtMs != null
+
+    /** To, co powinno być w [VolumeMemory]. */
+    val savedVolume: SavedVolume? get() = lowered?.saved ?: remembered
+
     /** Kiedy odczytać stan Spotify; null, gdy nie ma po co. */
     val nextReadAtMs: Long?
         get() {
@@ -71,7 +98,8 @@ internal data class Session(
                 isAwaitingResponse -> return null
                 sent != null -> CONFIRM_READ_MS
                 finishedAtMs != null -> WATCH_READ_MS
-                active == null -> if (lowered != null || playingOn != null) CONFIRM_READ_MS else return null
+                active == null ->
+                    if (isRecovering || lowered != null || playingOn != null) CONFIRM_READ_MS else return null
                 suspected -> RECHECK_READ_MS
                 active.mode == Mode.PAUSED -> PAUSED_READ_MS
                 else -> (active.endsAtMs + AFTER_END_READ_MS - lastContactMs).coerceIn(RECHECK_READ_MS, PLAYING_READ_MS)
@@ -84,6 +112,7 @@ internal data class Session(
 
     fun on(event: SessionEvent, nowMs: Long): Step {
         val handled = when (event) {
+            SessionEvent.Launched -> copy(isRecovering = remembered != null)
             is SessionEvent.Start -> start(event, nowMs)
             SessionEvent.Pause -> pause(nowMs)
             SessionEvent.Resume -> resume(nowMs)
@@ -96,8 +125,9 @@ internal data class Session(
             is SessionEvent.CommandFailed -> commandFailed(event.error, nowMs)
         }
         val command = handled.nextCommand()
-        val next = if (command == null) handled else handled.afterSending(command, nowMs)
-        return Step(next, listOfNotNull(command, next.listenedSince(this)))
+        val next = (if (command == null) handled else handled.afterSending(command, nowMs)).withinLimit(nowMs)
+        val save = if (next.savedVolume != savedVolume) SaveVolume(next.savedVolume) else null
+        return Step(next, listOfNotNull(save, command, next.listenedSince(this)))
     }
 
     private fun start(event: SessionEvent.Start, nowMs: Long): Session {
@@ -117,8 +147,8 @@ internal data class Session(
                 // Odpowiedź na wysłane już szukanie uruchomi bieżący wybór.
                 sentCommand is Command.FindDevice && sentCommand.deviceId == deviceId -> emptyList()
                 queuedSearch >= 0 -> queue.take(queuedSearch + 1)
-                deviceId == lowered?.deviceId || deviceId == previous?.deviceId ->
-                    queue.filterIsInstance<Command.SetVolume>() + starting.playCommand()
+                deviceId == lowered?.saved?.deviceId || deviceId == previous?.deviceId ->
+                    queue.filterIsInstance<Command.SetVolume>() + inOrder(deviceId) + starting.playCommand()
                 else -> listOfNotNull(playingOn?.takeIf { it != deviceId }?.let(Command::Pause), search)
             },
             finishedAtMs = null,
@@ -134,16 +164,37 @@ internal data class Session(
         if (active?.selection?.deviceId != search.deviceId) return answered
         if (device == null || device.isRestricted) return answered.fail(SpotifyException.DeviceUnavailable())
 
+        val found = answered.copy(isRecovering = false).recall(device)
         val volume = device.volumePercent
         val lower = if (device.supportsVolume && volume != null && volume > search.volumePercent + SAME_VOLUME_PERCENT) {
-            Command.SetVolume(device.id, search.volumePercent, previous = volume)
+            Command.SetVolume(device.id, search.volumePercent, found.lowered?.saved?.previousPercent ?: volume)
         } else {
             null
         }
         val play = active.playCommand()
-        // Głośność w Web API dotyczy bieżącego urządzenia, więc nieaktywne trzeba najpierw obudzić odtwarzaniem.
-        val commands = if (device.isActive) listOfNotNull(lower, play) else listOfNotNull(play, lower)
-        return answered.copy(queue = commands + queue)
+        // Ustawienia w Web API dotyczą bieżącego urządzenia, więc nieaktywne trzeba najpierw obudzić odtwarzaniem.
+        // Odczyt po obudzeniu pokaże, czy jest co wyłączać.
+        val commands =
+            if (device.isActive) listOfNotNull(lower) + inOrder(device.id) + play else listOfNotNull(play, lower)
+        return found.copy(queue = commands + queue)
+    }
+
+    /** Urządzenie nadal ściszone od poprzedniego razu ma dostać z powrotem głośność z wpisu, a nie obecną. */
+    private fun recall(device: Device): Session {
+        val volume = remembered?.volumeOn(device) ?: return this
+        return copy(
+            lowered = if (volume.isCloseTo(remembered.loweredPercent)) LoweredVolume(remembered, volume) else null,
+            remembered = null,
+        )
+    }
+
+    /** Wyłącza to, co zepsułoby kolejność strony, chyba że z odczytu wiadomo, że już jest wyłączone. */
+    private fun inOrder(deviceId: String): List<Command> {
+        val known = lastPlayback?.takeIf { it.device?.id == deviceId }
+        return listOfNotNull(
+            if (known?.isShuffling == false) null else Command.DisableShuffle(deviceId),
+            if (known?.isRepeating == false) null else Command.DisableRepeat(deviceId),
+        )
     }
 
     private fun pause(nowMs: Long): Session {
@@ -209,7 +260,7 @@ internal data class Session(
             )
             command is Command.FindDevice -> answered.fail(error)
             isStartQueued -> if (isRefusal) answered else answered.fail(error)
-            command is Command.SetVolume -> answered
+            command is Command.Setting -> answered
             // Nie wiadomo, czy polecenie dotarło. Rozstrzygnie pierwszy udany odczyt.
             error is SpotifyException.NoNetwork ->
                 answered.copy(sent = sent.copy(confirmUntilMs = nowMs), state = active.copy(problem = error))
@@ -221,22 +272,26 @@ internal data class Session(
     private fun readFailed(event: SessionEvent.ReadFailed, nowMs: Long): Session {
         if (isOutdated(event.sentAtMs)) return this
         val error = event.error
-        val waiting = copy(lastContactMs = nowMs, backoffMs = backoffAfter(error))
+        val waiting = copy(lastContactMs = nowMs, lastPlayback = null, backoffMs = backoffAfter(error))
         return when {
             error.isFinal -> abandon(error)
             // Bez sieci start odkładałby się w nieskończoność, a płyta kręci się dalej.
             isStartQueued -> waiting.fail(error)
             state is SessionState.Active -> waiting.copy(state = state.copy(problem = error))
+            isRecovering -> giveUp(state)
             error is SpotifyException.NoNetwork || error is SpotifyException.RateLimited -> waiting
-            else -> Session(state)
+            else -> giveUp(state)
         }
     }
 
     private fun stateRead(event: SessionEvent.StateRead, nowMs: Long): Session {
         if (isOutdated(event.sentAtMs)) return this
+        val device = event.playback?.device
         val fresh = copy(
             state = if (state is SessionState.Active) state.copy(problem = null) else state,
-            lowered = lowered?.observe(event.playback?.device),
+            lowered = lowered?.observe(device),
+            remembered = remembered?.takeIf { it.volumeOn(device)?.isCloseTo(it.loweredPercent) ?: true },
+            lastPlayback = event.playback,
             freshAfterMs = event.sentAtMs,
             lastContactMs = nowMs,
             backoffMs = 0,
@@ -244,10 +299,20 @@ internal data class Session(
         if (sent == null) return fresh.follow(event, nowMs)
 
         val isConfirmed = sent.isVisibleIn(event.playback, nowMs)
-        if (!isConfirmed && nowMs < (sent.confirmUntilMs ?: nowMs)) return fresh
-        val settled = fresh.settle(sent.command, isConfirmed, event, nowMs)
+        val isAnswered = isConfirmed || sent.isShuffledIn(event.playback)
+        if (!isAnswered && nowMs < (sent.confirmUntilMs ?: nowMs)) return fresh
+        val settled = fresh.dropNeedless().settle(sent.command, isConfirmed, event, nowMs)
         return if (settled.queue.isEmpty()) settled.follow(event, nowMs) else settled
     }
+
+    /** Wyłączenia czekały, bo nie było wiadomo, czy są potrzebne; ten odczyt już to pokazał. */
+    private fun dropNeedless() = copy(
+        queue = queue.filterNot {
+            val isNeedless = it is Command.DisableShuffle && lastPlayback?.isShuffling == false ||
+                it is Command.DisableRepeat && lastPlayback?.isRepeating == false
+            isNeedless && lastPlayback?.device?.id == it.deviceId
+        },
+    )
 
     private fun isOutdated(readSentAtMs: Long) = isAwaitingResponse || readSentAtMs < freshAfterMs
 
@@ -257,20 +322,30 @@ internal data class Session(
             state !is SessionState.Active ->
                 // Muzyka już stoi, a Spotify odrzuca pauzę wysłaną po raz drugi.
                 if (read.playback?.isPlaying == true) settled else settled.copy(queue = emptyList())
-            isStartQueued || command is Command.SetVolume -> settled
+            isStartQueued || command is Command.Setting -> settled
             isConfirmed -> {
                 val offsetMs = state.continuedBy(read.playback, nowMs)
                 val active = state.copy(mode = if (state.mode == Mode.STARTING) Mode.PLAYING else state.mode)
+                val next = if (command is Command.Play) settled.queueFirst(inOrder(command.deviceId)) else settled
                 when {
-                    offsetMs != null -> settled.copy(state = active.copy(offsetMs = offsetMs, measuredAtMs = read.sentAtMs))
+                    offsetMs != null ->
+                        next.copy(state = active.copy(offsetMs = offsetMs, measuredAtMs = read.sentAtMs))
                     // Stanęło coś innego niż nasza strona, więc czekające wznowienie ruszyłoby cudzą muzykę.
                     command is Command.Pause -> settled.copy(queue = emptyList())
-                    else -> settled.copy(state = active)
+                    else -> next.copy(state = active)
                 }
             }
+            command is Command.Play && sent?.isShuffledIn(read.playback) == true ->
+                settled.queueFirst(inOrder(command.deviceId) + command.copy(isRetry = true))
             command is Command.Play -> settled.close(SessionState.Ended(state.selection, EndReason.NotStarted))
             else -> settled.undo(command, state)
         }
+    }
+
+    /** Przed tym, co użytkownik kliknął w międzyczasie, ale po ściszeniu. */
+    private fun queueFirst(commands: List<Command>): Session {
+        val (volume, rest) = queue.partition { it is Command.SetVolume }
+        return copy(queue = volume + commands + rest)
     }
 
     private fun undo(command: Command, active: SessionState.Active) = copy(
@@ -280,8 +355,9 @@ internal data class Session(
 
     /** Porównuje odczyt z tym, co powinno się dziać, gdy żadne nasze polecenie nie jest w toku. */
     private fun follow(read: SessionEvent.StateRead, nowMs: Long): Session {
-        val active = state as? SessionState.Active ?: return tidyUp(read.playback, nowMs)
         val playback = read.playback
+        val active = state as? SessionState.Active
+            ?: return if (isRecovering) recover(playback) else tidyUp(playback, nowMs)
         val deviceId = active.selection.deviceId
         if (playback.isElsewhere(deviceId)) return suspectChange(active, playback, nowMs)
 
@@ -338,7 +414,17 @@ internal data class Session(
         if (isPlayingHere && playingOn == selection.deviceId && track != null && selection.album.tracks.any(track::isSameAs)) {
             return copy(queue = listOf(Command.Pause(playingOn)), playingOn = null, finishedAtMs = null)
         }
-        return copy(queue = listOfNotNull(lowered?.restore()), lowered = null, playingOn = null, finishedAtMs = null)
+        return handBack().copy(queue = listOfNotNull(lowered?.restore()), playingOn = null, finishedAtMs = null)
+    }
+
+    /** Oddajemy głośność, ale wpis znika dopiero, gdy odczyt pokaże, że urządzenie nie jest już ściszone. */
+    private fun handBack() = copy(lowered = null, remembered = savedVolume)
+
+    /** Gdy muzyka gra, wpis czeka na następny raz: nagłe podgłośnienie byłoby gorsze niż za cicha muzyka. */
+    private fun recover(playback: PlaybackState?): Session {
+        // Gdyby urządzenie miało inną głośność, ten odczyt skasowałby już wpis.
+        val lowered = remembered?.takeIf { playback?.isPlaying == false && it.volumeOn(playback.device) != null }
+        return copy(isRecovering = false, queue = listOfNotNull(lowered?.restore()))
     }
 
     private fun close(end: SessionState) = copy(state = end, queue = emptyList(), suspected = false)
@@ -347,7 +433,22 @@ internal data class Session(
 
     /** Po takim błędzie żadne zapytanie się nie uda, więc nie ma czego sprzątać. */
     private fun abandon(error: SpotifyException) =
-        Session(if (state is SessionState.Active || playingOn != null) state.failed(error) else state)
+        giveUp(if (state is SessionState.Active || playingOn != null) state.failed(error) else state)
+
+    private fun giveUp(end: SessionState) = Session(end, remembered = savedVolume)
+
+    /** Bez sieci sprzątanie i czekanie na koniec strony trwałyby bez końca. */
+    private fun withinLimit(nowMs: Long): Session {
+        if (!isBusy) return copy(lastPlayback = null, tidyUpUntilMs = null)
+        val readAtMs = nextReadAtMs ?: nowMs
+        if (state is SessionState.Active) {
+            val isOver = state.mode != Mode.PAUSED && readAtMs > state.endsAtMs + LATE_END_MS + TIDY_UP_MS
+            val error = state.problem?.takeIf { isOver } ?: return copy(tidyUpUntilMs = null)
+            return giveUp(state.failed(error))
+        }
+        val untilMs = tidyUpUntilMs ?: (nowMs + TIDY_UP_MS)
+        return if (readAtMs > untilMs) giveUp(state) else copy(tidyUpUntilMs = untilMs)
+    }
 
     private fun backoffAfter(error: SpotifyException): Long {
         val backoffMs = (backoffMs * 2).coerceIn(MIN_BACKOFF_MS, MAX_BACKOFF_MS)
@@ -364,16 +465,18 @@ internal data class Session(
     private fun afterSending(command: Command, nowMs: Long): Session {
         val next = queue.first()
         val expected = if (command is Command.Play && state is SessionState.Active) state.copy(measuredAtMs = nowMs) else state
-        return copy(
+        val volume = when {
+            next is Command.FindDevice -> handBack()
+            command is Command.SetVolume && command.previous != null -> {
+                val saved = SavedVolume(command.deviceId, command.previous, loweredPercent = command.percent)
+                copy(lowered = LoweredVolume(saved), remembered = null)
+            }
+            else -> this
+        }
+        return volume.copy(
             state = expected,
             queue = if (command === next) queue.drop(1) else queue,
             sent = Sent(command, expected),
-            lowered = when {
-                next is Command.FindDevice -> null
-                command is Command.SetVolume && command.previous != null ->
-                    LoweredVolume(command.deviceId, command.previous, target = command.percent)
-                else -> lowered
-            },
             playingOn = if (command is Command.Play || command is Command.Resume) command.deviceId else playingOn,
         )
     }

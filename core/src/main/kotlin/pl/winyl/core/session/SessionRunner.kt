@@ -16,7 +16,9 @@ import pl.winyl.core.SpotifyPlayer
 
 /**
  * Prowadzi sesję tak długo, jak żyje [scope]. Anulowanie [scope] przerywa też zapytania w toku
- * i niczego nie sprząta: żeby zatrzymać muzykę i przywrócić głośność, trzeba wcześniej wywołać [end].
+ * i niczego nie sprząta: żeby zatrzymać muzykę i przywrócić głośność, trzeba wcześniej wywołać [end]
+ * i poczekać, aż [isBusy] będzie false. Głośność nieprzywróconą przez zabity proces oddaje następny runner
+ * na podstawie [volumeMemory].
  *
  * [nowMs] musi być zegarem monotonicznym, który nie staje w uśpieniu (na Androidzie `SystemClock.elapsedRealtime`).
  * [onSideListened] dostaje stronę, której zagrała co najmniej połowa; najwyżej raz na odsłuch.
@@ -24,14 +26,22 @@ import pl.winyl.core.SpotifyPlayer
 class SessionRunner(
     scope: CoroutineScope,
     private val player: SpotifyPlayer,
+    private val volumeMemory: VolumeMemory,
     private val nowMs: () -> Long,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val onSideListened: suspend (Album, Side) -> Unit,
 ) {
     private val events = Channel<SessionEvent>(Channel.UNLIMITED)
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Idle)
+    private val mutableIsBusy = MutableStateFlow(false)
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
+
+    /**
+     * Sesja trwa albo jest jeszcze co po niej posprzątać; dopóki true, proces musi żyć. Zapala się przed
+     * [SessionState.Active] i sam gaśnie, także bez sieci. Wyjątkiem jest pauza, która trwa, dopóki chce użytkownik.
+     */
+    val isBusy: StateFlow<Boolean> = mutableIsBusy.asStateFlow()
 
     init {
         scope.launch { processEvents() }
@@ -55,17 +65,27 @@ class SessionRunner(
     }
 
     private suspend fun processEvents() = coroutineScope {
-        var session = Session()
+        var session = Session(remembered = volumeMemory.load())
+        var event: SessionEvent = SessionEvent.Launched
         var isReading = false
         var timer: Job? = null
-        for (event in events) {
+        while (true) {
             val now = nowMs()
             if (event is SessionEvent.StateRead || event is SessionEvent.ReadFailed) isReading = false
 
             val step = session.on(event, now)
             session = step.session
+            // Dzięki tej kolejności nigdy nie widać trwającej sesji przy isBusy równym false.
+            if (session.isBusy) mutableIsBusy.value = true
             mutableState.value = session.state
-            for (effect in step.effects) launch { perform(effect) }
+            mutableIsBusy.value = session.isBusy
+            for (effect in step.effects) {
+                when (effect) {
+                    is SaveVolume -> volumeMemory.save(effect.volume)
+                    is SideListened -> launch { onSideListened(effect.album, effect.side) }
+                    is Command -> launch { events.send(perform(effect)) }
+                }
+            }
 
             timer?.cancel()
             val readAt = session.nextReadAtMs
@@ -80,6 +100,7 @@ class SessionRunner(
                     }
                 }
             }
+            event = events.receive()
         }
     }
 
@@ -92,24 +113,20 @@ class SessionRunner(
         }
     }
 
-    private suspend fun perform(effect: SessionEffect) {
-        when (effect) {
-            is SideListened -> onSideListened(effect.album, effect.side)
-            is Command -> events.send(
-                try {
-                    send(effect)
-                } catch (e: SpotifyException) {
-                    SessionEvent.CommandFailed(e)
-                },
-            )
+    private suspend fun perform(command: Command): SessionEvent =
+        try {
+            send(command)
+        } catch (e: SpotifyException) {
+            SessionEvent.CommandFailed(e)
         }
-    }
 
     private suspend fun send(command: Command): SessionEvent {
         val deviceId = command.deviceId
         when (command) {
             is Command.FindDevice -> return SessionEvent.DeviceFound(player.devices().find { it.id == deviceId })
             is Command.SetVolume -> player.setVolume(deviceId, command.percent)
+            is Command.DisableShuffle -> player.disableShuffle(deviceId)
+            is Command.DisableRepeat -> player.disableRepeat(deviceId)
             is Command.Play -> player.play(deviceId, command.trackUris, command.positionMs)
             is Command.Pause -> player.pause(deviceId)
             is Command.Resume -> player.resume(deviceId)

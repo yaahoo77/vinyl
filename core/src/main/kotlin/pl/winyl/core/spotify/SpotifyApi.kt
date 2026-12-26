@@ -54,6 +54,8 @@ class SpotifyApi(
                 isPlaying = json.flag("is_playing"),
                 track = json.objectOrNull("item")?.takeIf { it.stringOrNull("type") == "track" }?.let(::track),
                 progressMs = json.stringOrNull("progress_ms")?.toLong() ?: 0,
+                isShuffling = json.flag("shuffle_state"),
+                isRepeating = (json.stringOrNull("repeat_state") ?: "off") != "off",
             )
         }
     }
@@ -77,6 +79,12 @@ class SpotifyApi(
 
     override suspend fun setVolume(deviceId: String, percent: Int) =
         command("volume", "volume_percent" to percent.toString(), "device_id" to deviceId)
+
+    override suspend fun disableShuffle(deviceId: String) =
+        command("shuffle", "state" to "false", "device_id" to deviceId)
+
+    override suspend fun disableRepeat(deviceId: String) =
+        command("repeat", "state" to "off", "device_id" to deviceId)
 
     private suspend fun command(action: String, vararg params: Pair<String, String>, body: String = "") {
         call("PUT", "$PLAYER_PATH/$action?" + formEncode(*params), body)
@@ -125,10 +133,7 @@ class SpotifyApi(
             reason == "NO_ACTIVE_DEVICE" || reason == "DEVICE_NOT_CONTROLLABLE" -> SpotifyException.DeviceUnavailable()
             // Nieopisane w dokumentacji. Jedynym zasobem, którego może tu brakować, jest urządzenie.
             response.status == 404 && path.startsWith(PLAYER_PATH) -> SpotifyException.DeviceUnavailable()
-            else -> SpotifyException.Http(
-                response.status,
-                listOfNotNull(error?.stringOrNull("message"), reason?.let { "($it)" }).joinToString(" "),
-            )
+            else -> SpotifyException.Http(response.status, error?.stringOrNull("message").orEmpty(), reason)
         }
     }
 

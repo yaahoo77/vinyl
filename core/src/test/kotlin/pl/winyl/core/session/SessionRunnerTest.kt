@@ -1,6 +1,8 @@
 package pl.winyl.core.session
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +15,8 @@ import pl.winyl.core.Track
 class SessionRunnerTest {
     private val lower = Command.SetVolume(PHONE, QUIET)
     private val restore = Command.SetVolume(PHONE, USER_VOLUME)
+    private val noShuffle = Command.DisableShuffle(PHONE)
+    private val noRepeat = Command.DisableRepeat(PHONE)
     private val pause = Command.Pause(PHONE)
     private val resume = Command.Resume(PHONE)
 
@@ -78,14 +82,14 @@ class SessionRunnerTest {
         playing()
         runner.end()
         advance(MINUTE)
-        assertEquals(listOf(playA(), pause), commands)
+        assertEquals(listOf(noShuffle, playA(), pause), commands)
     }
 
     @Test
     fun `cichsze urzadzenie nie jest podglasniane`() = with(Fixture()) {
         spotify.userSetsVolume(PHONE, 20)
         playing()
-        assertEquals(listOf(playA()), commands)
+        assertEquals(listOf(noShuffle, playA()), commands)
     }
 
     @Test
@@ -94,7 +98,7 @@ class SessionRunnerTest {
         playing()
         runner.end()
         advance(MINUTE)
-        assertEquals(listOf(lower, playA(), pause), commands)
+        assertEquals(listOf(lower, noShuffle, playA(), pause), commands)
     }
 
     @Test
@@ -132,7 +136,166 @@ class SessionRunnerTest {
         startSide()
         advance(MINUTE)
         assertEquals(SessionState.Ended(side(0), EndReason.NotStarted), state)
-        assertEquals(listOf(playA()), commands)
+        assertEquals(listOf(noShuffle, playA()), commands)
+    }
+
+    // Losowanie i powtarzanie
+
+    @Test
+    fun `wlaczone losowanie i powtarzanie sa wylaczane zanim strona zagra`() = with(Fixture()) {
+        spotify.userShuffles(true)
+        spotify.userRepeats(true)
+        spotify.autoplay = OTHER_MUSIC
+        startSide()
+        advance(10_000)
+        assertEquals(listOf(lower, noShuffle, noRepeat, playA()), commands)
+        advance(3 * MINUTE)
+        assertEquals("a2", spotify.playing?.title)
+        advance(7 * MINUTE)
+        assertEquals(SessionState.SideFinished(side(0)), state)
+        assertFalse(spotify.isPlaying)
+    }
+
+    @Test
+    fun `wylaczane jest tylko to co odczyt pokazal jako wlaczone`() = with(Fixture()) {
+        spotify.userRepeats(true)
+        playing()
+        assertEquals(listOf(lower, noRepeat, playA()), commands)
+    }
+
+    @Test
+    fun `bez zadnego odczytu wylaczane jest na wszelki wypadek`() = with(Fixture()) {
+        val refused = setOf(lower, noShuffle)
+        spotify.commandError = { if (it in refused) SpotifyException.Http(403, "") else null }
+        playing()
+        assertEquals(listOf(lower, noShuffle, noRepeat, playA()), commands)
+    }
+
+    @Test
+    fun `zmiana utworu w trakcie sesji korzysta z ostatniego odczytu`() = with(Fixture().playing()) {
+        assertEquals(listOf(playA(from = 1)), commandsDuring { startSide(trackIndex = 1); advance(10_000) })
+        spotify.userShuffles(true)
+        advance(10_000)
+        assertEquals(listOf(noShuffle, playA()), commandsDuring { startSide(); advance(10_000) })
+        assertEquals("a1", spotify.playing?.title)
+    }
+
+    @Test
+    fun `po nieudanym odczycie nie wiadomo juz czy losowanie jest wylaczone`() = with(Fixture().playing()) {
+        spotify.readError = noNetwork()
+        advance(6_000)
+        spotify.userShuffles(true)
+        spotify.readError = null
+        val sent = commandsDuring {
+            startSide(trackIndex = 1)
+            advance(10_000)
+        }
+        assertEquals(listOf(noShuffle, playA(from = 1)), sent)
+    }
+
+    @Test
+    fun `losowanie wlaczone tuz przed zmiana utworu nie psuje strony`() = with(Fixture().playing()) {
+        spotify.userShuffles(true)
+        val sent = commandsDuring {
+            startSide(trackIndex = 1)
+            advance(10_000)
+        }
+        assertEquals(listOf(playA(from = 1), noShuffle, playA(from = 1)), sent)
+        assertEquals("a2", spotify.playing?.title)
+        assertShowsRealProgress()
+    }
+
+    @Test
+    fun `po obudzeniu z losowaniem strona gra od wybranego miejsca`() = with(Fixture()) {
+        spotify.userSwitchesTo(null)
+        spotify.userShuffles(true)
+        spotify.userRepeats(true)
+        startSide(trackIndex = 1, positionMs = 30_000)
+        advance(300)
+        assertEquals("a3", spotify.playing?.title)
+        advance(10_000)
+        val play = playA(from = 1, positionMs = 30_000)
+        assertEquals(listOf(play, lower, noShuffle, noRepeat, play), commands)
+        assertEquals("a2", spotify.playing?.title)
+        assertEquals(Mode.PLAYING, active.mode)
+        assertShowsRealProgress()
+        advance(4 * MINUTE)
+        assertEquals("a3", spotify.playing?.title)
+        assertEquals(Mode.PLAYING, active.mode)
+    }
+
+    @Test
+    fun `gdy losowanie trafilo na wlasciwy utwor strona nie zaczyna sie od nowa`() = with(Fixture()) {
+        spotify.userSwitchesTo(null)
+        spotify.shuffle = { listOf(it.first()) + it.drop(1).reversed() }
+        spotify.userShuffles(true)
+        startSide()
+        advance(10_000)
+        assertEquals(listOf(playA(), lower, noShuffle), commands)
+        advance(3 * MINUTE)
+        assertEquals("a2", spotify.playing?.title)
+        assertEquals(Mode.PLAYING, active.mode)
+    }
+
+    @Test
+    fun `pauza w trakcie budzenia z losowaniem zatrzymuje wlasciwy utwor`() = with(Fixture()) {
+        spotify.userSwitchesTo(null)
+        spotify.userShuffles(true)
+        startSide()
+        advance(500)
+        runner.pause()
+        advance(10_000)
+        assertEquals(listOf(playA(), lower, noShuffle, playA(), pause), commands)
+        assertEquals(Mode.PAUSED, active.mode)
+        runner.resume()
+        advance(10_000)
+        assertEquals("a1", spotify.playing?.title)
+        assertEquals(Mode.PLAYING, active.mode)
+    }
+
+    @Test
+    fun `nowy wybor po obudzeniu z losowaniem nie czeka na poprzedni`() = with(Fixture()) {
+        spotify.userSwitchesTo(null)
+        spotify.userShuffles(true)
+        startSide()
+        advance(250)
+        startSide(trackIndex = 1)
+        advance(5_000)
+        assertEquals(listOf(playA(), noShuffle, playA(from = 1)), commands - lower)
+        assertEquals("a2", spotify.playing?.title)
+        assertEquals(Mode.PLAYING, active.mode)
+    }
+
+    @Test
+    fun `odmowa wylaczenia losowania nie blokuje startu`() {
+        for (error in listOf(SpotifyException.Http(403, ""), SpotifyException.DeviceUnavailable())) with(Fixture()) {
+            spotify.commandError = { if (it is Command.DisableShuffle || it is Command.DisableRepeat) error else null }
+            spotify.userRepeats(true)
+            playing()
+            assertEquals(listOf(lower, noRepeat, playA(), noRepeat), commands)
+            assertNull(active.problem)
+        }
+    }
+
+    @Test
+    fun `losowanie ktorego nie da sie wylaczyc konczy start po jednym ponowieniu i cisza`() = with(Fixture()) {
+        spotify.commandError = { if (it is Command.DisableShuffle) SpotifyException.Http(403, "") else null }
+        spotify.userShuffles(true)
+        startSide()
+        advance(MINUTE)
+        assertEquals(listOf(lower, noShuffle, playA(), noShuffle, playA(), pause, restore), commands)
+        assertEquals(SessionState.Ended(side(0), EndReason.NotStarted), state)
+        assertFalse(spotify.isPlaying)
+    }
+
+    @Test
+    fun `brak sieci przy wylaczaniu losowania konczy start bledem`() = with(Fixture()) {
+        spotify.userShuffles(true)
+        spotify.commandError = { if (it is Command.DisableShuffle) noNetwork() else null }
+        startSide()
+        advance(MINUTE)
+        assertFailed(SpotifyException.NoNetwork::class.java)
+        assertEquals(listOf(lower, noShuffle, restore), commands)
     }
 
     // Wybór w trakcie sesji
@@ -650,6 +813,319 @@ class SessionRunnerTest {
         assertEquals(listOf(resume), sent)
         assertEquals(Mode.PAUSED, active.mode)
         assertTrue(active.problem is SpotifyException.DeviceUnavailable)
+    }
+
+    // Głośność po zabiciu procesu
+
+    private val lowered = SavedVolume(PHONE, USER_VOLUME, QUIET)
+
+    /** Proces zginął w trakcie sesji, a Spotify zostało ciche i w pauzie. */
+    private fun left(volume: Int = QUIET) = Fixture(lowered).apply { spotify.userSetsVolume(PHONE, volume) }
+
+    @Test
+    fun `glosnosc jest zapisana zanim wyjdzie sciszenie i znika po przywroceniu`() = with(Fixture()) {
+        val savedAtCommand = mutableListOf<Pair<Command, SavedVolume?>>()
+        spotify.commandError = { savedAtCommand += it to memory.saved; null }
+        playing()
+        assertEquals(lowered, memory.saved)
+        runner.end()
+        advance(MINUTE)
+        val volumes = savedAtCommand.filter { (command, _) -> command is Command.SetVolume }
+        assertEquals(listOf(lower to lowered, restore to lowered), volumes)
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `po zabitym procesie glosnosc wraca przy nastepnym uruchomieniu`() = with(Fixture().playing()) {
+        val sent = commandsDuring {
+            restartProcess { spotify.userPauses() }
+            advance(MINUTE)
+        }
+        assertEquals(listOf(restore), sent)
+        assertEquals(SessionState.Idle, state)
+        assertNull(memory.saved)
+        assertEquals(listOf(false, true, false), busyChanges.takeLast(3))
+        assertEquals(0, time.pendingTimers)
+    }
+
+    @Test
+    fun `glosnosc zaokraglona przez telefon wraca po zabitym procesie`() = with(Fixture()) {
+        spotify.volumeStep = 7
+        playing()
+        restartProcess { spotify.userPauses() }
+        advance(MINUTE)
+        assertEquals(restore, commands.last())
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `grajaca muzyka nie jest podglasniana a wpis czeka`() = with(Fixture().playing()) {
+        restartProcess()
+        val reads = spotify.reads
+        val sent = commandsDuring { advance(5 * MINUTE) }
+        assertEquals(emptyList<Command>(), sent)
+        assertEquals(reads + 1, spotify.reads)
+        assertEquals(lowered, memory.saved)
+        assertFalse(runner.isBusy.value)
+        restartProcess { spotify.userPauses() }
+        advance(MINUTE)
+        assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `glosnosc zmieniona przez uzytkownika kasuje wpis bez polecen`() = with(left(volume = 50)) {
+        advance(MINUTE)
+        assertEquals(emptyList<Command>(), commands)
+        assertNull(memory.saved)
+        assertFalse(runner.isBusy.value)
+    }
+
+    @Test
+    fun `wpis innego urzadzenia i nieaktywne Spotify czekaja na nastepny raz`() {
+        for (device in listOf(SPEAKER, null)) with(left()) {
+            spotify.userSwitchesTo(device)
+            advance(MINUTE)
+            assertEquals(emptyList<Command>(), commands)
+            assertEquals(1, spotify.reads)
+            assertEquals(lowered, memory.saved)
+            assertFalse(runner.isBusy.value)
+        }
+    }
+
+    @Test
+    fun `blad odczytu po uruchomieniu jest cichy i nie jest ponawiany`() {
+        val errors = listOf(SpotifyException.LoginRequired(), noNetwork(), SpotifyException.RateLimited(3_600))
+        for (error in errors) with(left()) {
+            spotify.readError = error
+            advance(10 * MINUTE)
+            assertEquals(SessionState.Idle, state)
+            assertEquals(1, spotify.reads)
+            assertEquals(lowered, memory.saved)
+            assertFalse(runner.isBusy.value)
+            assertEquals(0, time.pendingTimers)
+        }
+    }
+
+    @Test
+    fun `bez wpisu uruchomienie o nic nie pyta`() = with(Fixture()) {
+        advance(MINUTE)
+        assertEquals(0, spotify.reads)
+        assertEquals(listOf(false), busyChanges)
+    }
+
+    @Test
+    fun `start w dowolnej chwili odzyskiwania oddaje na koniec glosnosc z wpisu`() {
+        for (delay in 0L..2_000L step 50) with(left()) {
+            advance(delay)
+            startSide()
+            advance(10_000)
+            assertEquals("$delay ms", QUIET, spotify.volumeOf(PHONE))
+            assertEquals("$delay ms", Mode.PLAYING, active.mode)
+            assertEquals("$delay ms", lowered, memory.saved)
+            runner.end()
+            advance(MINUTE)
+            assertEquals("$delay ms", USER_VOLUME, spotify.volumeOf(PHONE))
+            assertNull("$delay ms", memory.saved)
+        }
+    }
+
+    @Test
+    fun `start przerwany w trakcie odzyskiwania nie gubi glosnosci`() {
+        for (delay in 0L..2_000L step 50) with(left()) {
+            startSide()
+            advance(delay)
+            runner.end()
+            advance(MINUTE)
+            assertEquals("$delay ms", USER_VOLUME, spotify.volumeOf(PHONE))
+            assertNull("$delay ms", memory.saved)
+        }
+    }
+
+    @Test
+    fun `start przy grajacej muzyce z zabitej sesji oddaje na koniec glosnosc z wpisu`() = with(Fixture().playing()) {
+        restartProcess()
+        advance(MINUTE)
+        val sent = commandsDuring {
+            startSide(index = 1)
+            advance(10_000)
+            runner.end()
+            advance(MINUTE)
+        }
+        assertEquals(listOf(noShuffle, Command.Play(PHONE, SIDE_B.tracks.map { it.uri }, 0), pause, restore), sent)
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `glosnosc zmieniona przed nowym startem jest nowa glosnoscia do przywrocenia`() = with(Fixture().playing()) {
+        restartProcess()
+        advance(MINUTE)
+        spotify.userSetsVolume(PHONE, 60)
+        startSide()
+        advance(10_000)
+        assertEquals(SavedVolume(PHONE, 60, QUIET), memory.saved)
+        runner.end()
+        advance(MINUTE)
+        assertEquals(60, spotify.volumeOf(PHONE))
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `po bledzie koncowym wpis zostaje na nastepny raz`() {
+        val errors = listOf(
+            SpotifyException.LoginRequired(), SpotifyException.PremiumRequired(), SpotifyException.QuotaExceeded(60),
+        )
+        for (error in errors) with(Fixture().playing()) {
+            spotify.readError = error
+            advance(10_000)
+            assertFailed(error.javaClass)
+            assertEquals(lowered, memory.saved)
+            assertFalse(runner.isBusy.value)
+            spotify.readError = null
+            startSide()
+            advance(10_000)
+            runner.end()
+            advance(MINUTE)
+            assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+            assertNull(memory.saved)
+        }
+    }
+
+    @Test
+    fun `nieudane przywrocenie zostawia wpis i nie jest ponawiane w petli`() {
+        val errors = listOf(SpotifyException.Http(403, ""), SpotifyException.DeviceUnavailable(), noNetwork())
+        for (error in errors) with(Fixture().playing()) {
+            spotify.commandError = { if (it == restore) error else null }
+            runner.end()
+            advance(10 * MINUTE)
+            assertEquals(1, commands.count { it == restore })
+            assertEquals(lowered, memory.saved)
+            assertFalse(runner.isBusy.value)
+            spotify.commandError = { null }
+            restartProcess()
+            advance(MINUTE)
+            assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+            assertNull(memory.saved)
+        }
+    }
+
+    @Test
+    fun `przywrocenie na nieaktywnym urzadzeniu zostawia wpis dopoki go nie widac`() = with(Fixture().playing()) {
+        spotify.userSwitchesTo(SPEAKER)
+        advance(MINUTE)
+        assertEquals(restore, commands.last())
+        assertEquals(lowered, memory.saved)
+        spotify.userPauses()
+        spotify.userSwitchesTo(PHONE)
+        val sent = commandsDuring {
+            restartProcess()
+            advance(MINUTE)
+        }
+        assertEquals(emptyList<Command>(), sent)
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `po zmianie urzadzenia wpis dotyczy nowego a stare ma juz swoja glosnosc`() = with(Fixture().playing()) {
+        startSide(deviceId = SPEAKER)
+        advance(20_000)
+        assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+        assertEquals(SavedVolume(SPEAKER, USER_VOLUME, QUIET), memory.saved)
+        runner.end()
+        advance(MINUTE)
+        assertEquals(USER_VOLUME, spotify.volumeOf(SPEAKER))
+        assertNull(memory.saved)
+    }
+
+    // Co widzi usługa na pierwszym planie
+
+    @Test
+    fun `isBusy zapala sie nie pozniej niz sesja i gasnie raz po sprzataniu`() = with(Fixture()) {
+        val sessionsWithoutBusy = mutableListOf<SessionState>()
+        scope.launch(Dispatchers.Unconfined) {
+            runner.state.collect { if (it is SessionState.Active && !runner.isBusy.value) sessionsWithoutBusy += it }
+        }
+        spotify.autoplay = OTHER_MUSIC
+        playing()
+        advance(SIDE_A.durationMs - 10_000)
+        assertTrue(runner.isBusy.value)
+        advance(MINUTE)
+        assertEquals(SessionState.SideFinished(side(0)), state)
+        assertEquals(restore, commands.last())
+        assertEquals(listOf(false, true, false), busyChanges)
+        assertEquals(emptyList<SessionState>(), sessionsWithoutBusy)
+    }
+
+    @Test
+    fun `isBusy gasnie po kazdym rodzaju konca`() {
+        val endings = listOf<Fixture.() -> Unit>(
+            { runner.end() },
+            { spotify.userPauses() },
+            { spotify.userPlays(OTHER_MUSIC) },
+            { spotify.userSwitchesTo(null) },
+            { spotify.readError = SpotifyException.LoginRequired() },
+            { spotify.commandError = { SpotifyException.Http(500, "") }; runner.end() },
+            { spotify.removeDevice(SPEAKER); startSide(deviceId = SPEAKER) },
+        )
+        for ((index, end) in endings.withIndex()) with(Fixture().playing()) {
+            end()
+            advance(MINUTE)
+            assertEquals("koniec $index", listOf(false, true, false), busyChanges)
+            assertEquals("koniec $index", 0, time.pendingTimers)
+        }
+    }
+
+    @Test
+    fun `bez sieci po koncu sesji isBusy gasnie po kilku minutach a wpis zostaje`() = with(Fixture().playing()) {
+        spotify.commandError = { noNetwork() }
+        spotify.readError = noNetwork()
+        runner.end()
+        advance(TIDY_UP_MS - MINUTE)
+        assertTrue(runner.isBusy.value)
+        advance(2 * MINUTE)
+        assertEquals(listOf(false, true, false), busyChanges)
+        assertEquals(lowered, memory.saved)
+        val reads = spotify.reads
+        advance(60 * MINUTE)
+        assertEquals(reads, spotify.reads)
+        assertEquals(0, time.pendingTimers)
+
+        spotify.commandError = { null }
+        spotify.readError = null
+        restartProcess { spotify.userPauses() }
+        advance(MINUTE)
+        assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+    }
+
+    @Test
+    fun `dlugi limit zapytan po koncu sesji nie trzyma uslugi`() = with(Fixture().playing()) {
+        spotify.commandError = { SpotifyException.RateLimited(3_600) }
+        runner.end()
+        advance(1_000)
+        assertFalse(runner.isBusy.value)
+        assertEquals(lowered, memory.saved)
+    }
+
+    @Test
+    fun `sesja bez sieci konczy sie bledem kilka minut po wyliczonym koncu strony`() = with(Fixture().playing()) {
+        spotify.readError = noNetwork()
+        advance(SIDE_A.durationMs + TIDY_UP_MS)
+        assertTrue(state is SessionState.Active)
+        advance(2 * MINUTE)
+        assertFailed(SpotifyException.NoNetwork::class.java)
+        assertEquals(listOf(false, true, false), busyChanges)
+        assertEquals(lowered, memory.saved)
+        assertEquals(0, time.pendingTimers)
+    }
+
+    @Test
+    fun `pauza bez sieci nie konczy sesji`() = with(Fixture().playing()) {
+        runner.pause()
+        advance(MINUTE)
+        spotify.readError = noNetwork()
+        advance(60 * MINUTE)
+        assertEquals(Mode.PAUSED, active.mode)
+        assertTrue(runner.isBusy.value)
     }
 
     // Historia

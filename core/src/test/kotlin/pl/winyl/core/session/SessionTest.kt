@@ -2,6 +2,7 @@ package pl.winyl.core.session
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import pl.winyl.core.Device
 import pl.winyl.core.PlaybackState
@@ -27,6 +28,13 @@ class SessionTest {
 
     private fun read(playback: PlaybackState?, sentAtMs: Long = nowMs) =
         on(SessionEvent.StateRead(playback, sentAtMs))
+
+    /** Urządzenie znalezione, a losowanie i powtarzanie na pewno wyłączone: następne polecenie to play. */
+    private fun found() {
+        assertEquals(listOf(Command.DisableShuffle(PHONE)), on(SessionEvent.DeviceFound(device(QUIET))))
+        on(SessionEvent.CommandDone)
+        assertTrue(read(playback(progressMs = 0, isPlaying = false)).single() is Command.Play)
+    }
 
     /** Strona A gra od początku, ostatni odczyt przed chwilą. */
     private fun play() {
@@ -135,7 +143,7 @@ class SessionTest {
     @Test
     fun `pauza cofnieta przed potwierdzeniem startu nie przesuwa zegara`() {
         on(SessionEvent.Start(side(0), 0, 0, QUIET))
-        on(SessionEvent.DeviceFound(device(QUIET)))
+        found()
         on(SessionEvent.CommandFailed(noNetwork()))
         on(SessionEvent.Pause, afterMs = 60_000)
         on(SessionEvent.Resume, afterMs = 1_000)
@@ -161,7 +169,7 @@ class SessionTest {
     fun `ten sam utwor dwa razy na stronie nie myli miejsca`() {
         val reprise = side(0).copy(sides = listOf(SIDE_A.copy(tracks = SIDE_A.tracks + SIDE_A.tracks[0])))
         on(SessionEvent.Start(reprise, 3, 0, QUIET))
-        on(SessionEvent.DeviceFound(device(QUIET)))
+        found()
         on(SessionEvent.CommandDone)
         read(playback(progressMs = 0))
         nowMs += 5_000
@@ -170,8 +178,67 @@ class SessionTest {
     }
 
     @Test
+    fun `losowanie ktorego Spotify nie wylaczylo mimo zgody nie blokuje strony ani pauzy`() {
+        on(SessionEvent.Start(side(0), 0, 0, QUIET))
+        found()
+        on(SessionEvent.CommandDone)
+        val shuffling = playback(progressMs = 0).copy(isShuffling = true)
+        assertEquals(listOf(Command.DisableShuffle(PHONE)), read(shuffling))
+        on(SessionEvent.CommandDone)
+        repeat(9) {
+            nowMs += 1_000
+            assertEquals(emptyList<SessionEffect>(), read(shuffling.copy(progressMs = (it + 1) * 1_000L)))
+            assertEquals(Mode.PLAYING, (session.state as SessionState.Active).mode)
+        }
+        on(SessionEvent.Pause)
+        nowMs += 1_000
+        assertEquals(listOf(Command.Pause(PHONE)), read(shuffling.copy(progressMs = 10_000)))
+    }
+
+    @Test
+    fun `zapis glosnosci wyprzedza sciszenie a kasowanie czeka na odczyt`() {
+        val saved = SavedVolume(PHONE, USER_VOLUME, QUIET)
+        on(SessionEvent.Start(side(0), 0, 0, QUIET))
+        val lower = Command.SetVolume(PHONE, QUIET, previous = USER_VOLUME)
+        assertEquals(listOf(SaveVolume(saved), lower), on(SessionEvent.DeviceFound(device(USER_VOLUME))))
+        on(SessionEvent.End)
+        on(SessionEvent.CommandDone)
+        assertEquals(listOf(Command.SetVolume(PHONE, USER_VOLUME)), read(playback(progressMs = 0, isPlaying = false)))
+        assertEquals(emptyList<SessionEffect>(), on(SessionEvent.CommandDone))
+        assertEquals(emptyList<SessionEffect>(), read(playback(progressMs = 0, isPlaying = false)))
+        val restored = playback(progressMs = 0, isPlaying = false, volume = USER_VOLUME)
+        assertEquals(listOf(SaveVolume(null)), read(restored))
+        assertEquals(false, session.isBusy)
+    }
+
+    @Test
+    fun `nizsza glosnosc sesji niz we wpisie nie gubi glosnosci uzytkownika`() {
+        session = Session(remembered = SavedVolume(PHONE, USER_VOLUME, QUIET))
+        on(SessionEvent.Start(side(0), 0, 0, volumePercent = 10))
+        val lower = Command.SetVolume(PHONE, 10, previous = USER_VOLUME)
+        assertEquals(
+            listOf(SaveVolume(SavedVolume(PHONE, USER_VOLUME, 10)), lower),
+            on(SessionEvent.DeviceFound(device(QUIET))),
+        )
+    }
+
+    @Test
+    fun `urzadzenie bez podanej glosnosci nie kasuje wpisu`() {
+        val saved = SavedVolume(PHONE, USER_VOLUME, QUIET)
+        session = Session(remembered = saved)
+        on(SessionEvent.Launched)
+        val silent = PlaybackState(device().copy(volumePercent = null), isPlaying = false, track = null, progressMs = 0)
+        assertEquals(emptyList<SessionEffect>(), read(silent))
+        assertEquals(saved, session.savedVolume)
+        assertEquals(false, session.isBusy)
+    }
+
+    @Test
     fun `zdarzenia bez sesji nic nie robia`() {
-        for (event in listOf(SessionEvent.Pause, SessionEvent.Resume, SessionEvent.End, SessionEvent.CommandDone)) {
+        val events = listOf(
+            SessionEvent.Launched, SessionEvent.Pause, SessionEvent.Resume, SessionEvent.End, SessionEvent.CommandDone,
+        )
+        for (event in events) {
             assertEquals(emptyList<SessionEffect>(), on(event))
         }
         read(playback(progressMs = 0))
