@@ -1,0 +1,113 @@
+Zbuduj aplikację na Androida "Winyl → Spotify". Do użytku osobistego:
+jeden telefon, jedno konto Spotify Premium. Interfejs po polsku.
+
+CEL
+Dodaję swoje płyty do kolekcji, a aplikacja uczy się ich brzmienia przez
+mikrofon. Potem sama poznaje, która płyta gra na gramofonie, i puszcza
+ten sam album cicho na Spotify, równo z płytą.
+
+STOS
+- Kotlin, Jetpack Compose, Room. Bez backendu, serwera i płatnych API.
+- Mikrofon: foreground service z powiadomieniem i przyciskiem Stop.
+  Działa przy zgaszonym ekranie. Start zawsze z aplikacji.
+- Spotify: OAuth z PKCE, bez client secret. Muzyka gra w oficjalnej
+  aplikacji Spotify na tym samym telefonie, opcjonalnie na innym
+  urządzeniu przez Spotify Connect.
+- Client ID podam, gdy o niego poprosisz. Tokeny trzymaj zaszyfrowane
+  (Android Keystore).
+- Zanim zaczniesz kodować, sprawdź w aktualnej dokumentacji Spotify
+  i Androida endpointy, uprawnienia i limity. Nie zgaduj.
+- Wynik: APK do ręcznej instalacji.
+
+DODAWANIE PŁYTY
+1. Szukam albumu w Spotify i wybieram wersję po okładce.
+2. Ustawiam, które utwory są na której stronie (A/B/C/D). Zaproponuj
+   podział, a ja go poprawię.
+3. "Naucz stronę A": opuszczam igłę, aplikacja słucha do końca strony.
+   Strony można uczyć osobno, w dowolnej kolejności.
+4. Granice utworów wyznacz z czasów na Spotify i ciszy na płycie.
+   Można je ręcznie poprawić.
+5. Domyślnie Spotify milczy podczas nauki, żeby nie zepsuć odcisku.
+6. Przerwaną naukę można powtórzyć. Płyta bez nauki działa ręcznie.
+
+ROZPOZNAWANIE (w całości na telefonie)
+- Odciski metodą landmark: pary szczytów ze spektrogramu, w Room.
+- Rozpoznaj płytę, stronę i pozycję w ok. 10-15 s, także od środka.
+- Odporność na trzaski, hałas z pokoju i odchyłkę prędkości ok. 2%.
+- Przy niskiej pewności nie zgaduj, pokaż ręczny wybór.
+- Zapisuj tylko odciski, nigdy nagrania.
+- Sprawdź licencję każdej użytej biblioteki.
+
+SŁUCHANIE
+1. Klikam "Słuchaj". Aplikacja czeka na dźwięk i rozpoznaje płytę.
+2. Puszcza album na Spotify od właściwego miejsca, z poprawką na
+   opóźnienie i z niską głośnością. Po sesji przywraca głośność.
+3. Sprawdza próbkę co 60-90 s. Koryguje pozycję dopiero przy różnicy
+   ponad 10 s.
+4. Cisza przez 20 s = pauza Spotify. Zmianę strony lub płyty wykrywa
+   sama.
+5. Cisza przez 15 min = koniec sesji i wyłączenie mikrofonu.
+6. Nieznana płyta: zaproponuj "Dodaj do kolekcji".
+
+ZASADY
+- Spotify gra tylko, gdy gra płyta. Bez pętli, wielu kont, dogrywania
+  zaległości i ukrywania automatyzacji.
+- Mikrofon może słyszeć Spotify. Samo echo nie może podtrzymywać sesji.
+- Gdy ręcznie zatrzymam lub zmienię muzykę, aplikacja oddaje sterowanie.
+
+UI
+Załączony obraz to punkt odniesienia dla układu i spokoju. Nie kopiuj
+nazwy, logo ani ekranów 1:1.
+- Tło #121212, karty #181818, aktywne #282828. Tekst #FFFFFF i #B3B3B3.
+  Zielony #1ED760 tylko dla stanu "gra" i głównej akcji.
+- Jeden font bezszeryfowy, odstępy co 8 dp, jeden zestaw ikon,
+  przyciski min. 48 dp.
+Ekrany:
+- Start: duży przycisk "Słuchaj", pod nim ostatnio grane.
+- Odtwarzacz: duża okładka, tytuł, wykonawca, strona, pasek postępu
+  tylko do odczytu, status. Przyciski: pauza, "Zsynchronizuj",
+  "Zła płyta". Bez następny/poprzedni, shuffle i repeat.
+- Kolekcja: Płyty / Wykonawcy / Historia, z liczbą odsłuchów i stanem
+  nauki każdej strony.
+- Dodawanie i nauka płyty: krok po kroku, z widocznym postępem.
+- Ustawienia: konto i urządzenie Spotify, głośność, eksport i import
+  kolekcji razem z odciskami.
+Na dole mini-odtwarzacz i nawigacja Start / Kolekcja / Dodaj.
+
+BEZ SLOPU
+- Zero gradientów, glassmorphismu, poświat, emoji i kart w kartach.
+- Zero haseł marketingowych i zmyślonych danych. Krótkie, konkretne
+  teksty.
+- Żadnych martwych przycisków ani funkcji spoza tej listy.
+- Animacje tylko przy zmianie stanu, do 200 ms.
+- Zaprojektuj stany: pusty, ładowanie, błąd, brak sieci, brak zgody
+  na mikrofon, brak Premium.
+- Kod bez zbędnych abstrakcji, martwego kodu i oczywistych komentarzy.
+
+ETAPY
+1. Logowanie, kolekcja, ręczny wybór płyty i sterowanie Spotify.
+   Zbuduj działające APK i zatrzymaj się, żebym je sprawdził.
+2. Nauka i rozpoznawanie.
+3. Automatyczna synchronizacja, zmiana stron, dopracowanie UI.
+
+AGENTY
+Sam ustal architekturę i interfejsy. Potem równolegle, każdy agent
+w swoich plikach:
+- A: mikrofon, cisza, odciski, rozpoznawanie
+- B: Spotify
+- C: UI na mockach
+- D: logika sesji jako maszyna stanów, baza, testy
+Agent A może zacząć od razu na plikach testowych. Na końcu każdego
+etapu połącz całość i zleć code review osobnemu agentowi.
+
+GOTOWE, GDY
+- Testy przechodzą: start w środku utworu, zmiana strony i płyty,
+  nieznana płyta, szum, prędkość +/-2%, utrata sieci, wygasły token.
+- Porównałeś zrzuty ekranów na małym i dużym telefonie z obrazem
+  i poprawiłeś różnice.
+- README prowadzi krok po kroku przez Spotify for Developers,
+  zbudowanie i instalację APK.
+- Dostaję listę rzeczy do sprawdzenia z prawdziwym gramofonem.
+
+Pytaj tylko o to, co Cię blokuje. Nie twierdź, że coś działa, jeśli
+tego nie uruchomiłeś.
