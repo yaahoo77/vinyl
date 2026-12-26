@@ -1,0 +1,67 @@
+package pl.winyl.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import pl.winyl.Graph
+import pl.winyl.core.SpotifyException
+import pl.winyl.spotify.toProblem
+
+class SettingsModel(private val graph: Graph) : ViewModel() {
+    private data class Devices(
+        val others: List<DeviceItem> = emptyList(),
+        val isLoading: Boolean = false,
+        val problem: Problem? = null,
+    )
+
+    private val devices = MutableStateFlow(Devices())
+    private var loading: Job? = null
+
+    val ui: StateFlow<SettingsUi?> = combine(
+        graph.login.state,
+        graph.settings.device,
+        graph.settings.volumePercent,
+        devices,
+    ) { login, device, volume, devices ->
+        SettingsUi(login, device, devices.others, devices.isLoading, devices.problem, volume)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.launch {
+            graph.login.state.map { it.isLoggedIn }.distinctUntilChanged().collect { isLoggedIn ->
+                if (isLoggedIn) refreshDevices() else devices.value = Devices()
+            }
+        }
+    }
+
+    fun refreshDevices() {
+        loading?.cancel()
+        devices.value = devices.value.copy(isLoading = true, problem = null)
+        loading = viewModelScope.launch {
+            devices.value = try {
+                val all = graph.spotify.devices()
+                val phone = graph.finder.thisPhone(all)
+                Devices(all.filter { it.id != phone?.id && !it.isRestricted }.map { DeviceItem(it.id, it.name) })
+            } catch (e: SpotifyException) {
+                devices.value.copy(isLoading = false, problem = e.toProblem())
+            }
+        }
+    }
+
+    fun setDevice(device: DeviceItem?) = graph.settings.setDevice(device)
+
+    fun setVolume(percent: Int) = graph.settings.setVolume(percent)
+
+    fun logout() {
+        graph.playback.end()
+        graph.login.logout()
+    }
+}

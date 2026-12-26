@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Klucz do tokenów nie opuszcza telefonu, więc ich kopia i tak byłaby nieczytelna. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="tokens.xml" />
+        <exclude domain="sharedpref" path="login.xml" />
+        <exclude domain="sharedpref" path="lowered_volume.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="tokens.xml" />
+        <exclude domain="sharedpref" path="login.xml" />
+        <exclude domain="sharedpref" path="lowered_volume.xml" />
+    </device-transfer>
+</data-extraction-rules>

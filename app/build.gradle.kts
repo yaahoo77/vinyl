@@ -78,6 +78,7 @@ dependencies {
     implementation(libs.coil.network)
 
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.junit)
@@ -85,4 +86,11 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.coil.test)
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// TYMCZASOWE
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    val log = rootProject.file("build/log-$name.txt")
+    doFirst { log.writeText("") }
+    logging.addStandardErrorListener { message -> log.appendText(message.toString()) }
 }

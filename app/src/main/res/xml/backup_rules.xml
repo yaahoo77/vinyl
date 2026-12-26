@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="tokens.xml" />
+    <exclude domain="sharedpref" path="login.xml" />
+    <exclude domain="sharedpref" path="lowered_volume.xml" />
+</full-backup-content>

@@ -54,8 +54,8 @@ data class CollectionUi(val albums: List<AlbumItem>, val history: List<HistoryIt
 
 data class AlbumUi(val album: Album, val sides: List<Side>, val playCount: Int, val playing: PlayingTrack?)
 
-/** Miejsce, które właśnie gra (albo stoi na pauzie) na tej płycie. */
-data class PlayingTrack(val sideIndex: Int, val trackIndex: Int)
+/** Bieżące miejsce na tej płycie. [isPlaying] jest false na pauzie i przed startem. */
+data class PlayingTrack(val sideIndex: Int, val trackIndex: Int, val isPlaying: Boolean)
 
 data class SearchUi(val query: String, val state: SearchState)
 
