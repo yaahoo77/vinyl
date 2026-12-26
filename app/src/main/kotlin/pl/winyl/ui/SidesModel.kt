@@ -19,6 +19,11 @@ class SidesModel(private val graph: Graph, private val albumId: String) : ViewMo
 
     init {
         load()
+        viewModelScope.launch {
+            graph.login.connected.collect {
+                if ((mutableUi.value as? SidesUi.Failed)?.problem == Problem.LoginRequired) load()
+            }
+        }
     }
 
     fun load() {
@@ -31,7 +36,7 @@ class SidesModel(private val graph: Graph, private val albumId: String) : ViewMo
                 try {
                     val album = graph.spotify.album(albumId)
                     // Album bez utworów nie ma stron, więc nie dałoby się go puścić.
-                    if (album.tracks.isEmpty()) SidesUi.Failed(Problem.OTHER)
+                    if (album.tracks.isEmpty()) SidesUi.Failed(Problem.Other(null))
                     else SidesUi.Ready(album, SidePlan.propose(album.tracks), isNew = true)
                 } catch (e: SpotifyException) {
                     SidesUi.Failed(e.toProblem())

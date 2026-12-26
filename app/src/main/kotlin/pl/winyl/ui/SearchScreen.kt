@@ -33,6 +33,7 @@ import pl.winyl.core.AlbumSummary
 @Composable
 fun SearchScreen(
     ui: SearchUi,
+    login: LoginUi,
     onQuery: (String) -> Unit,
     onSearch: () -> Unit,
     onPick: (AlbumSummary) -> Unit,
@@ -47,7 +48,7 @@ fun SearchScreen(
             SearchState.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 LoadingIndicator()
             }
-            is SearchState.Failed -> ProblemMessage(state.problem, onRetry = onSearch, onLogin = onLogin)
+            is SearchState.Failed -> ProblemMessage(state.problem, login, onRetry = onSearch, onLogin = onLogin)
             is SearchState.Results ->
                 if (state.albums.isEmpty()) {
                     Message("Brak wyników. Sprawdź pisownię albo wpisz też wykonawcę.")

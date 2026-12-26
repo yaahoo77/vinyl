@@ -57,7 +57,8 @@ Jeśli Spotify nie działa na telefonie, aplikacja je otworzy. Wróć wtedy do W
 
 - Logowanie wygasa po 180 dniach. Aplikacja poprosi wtedy o ponowne połączenie.
 - Przed puszczeniem strony aplikacja wyłącza w Spotify losowanie i powtarzanie. Nie włącza ich z powrotem.
-- Na czas słuchania Spotify gra z głośnością z ustawień. Po zakończeniu wraca poprzednia.
+- Na czas słuchania Spotify jest ściszane do głośności z ustawień. Jeśli grało ciszej, aplikacja go nie podgłaśnia, chyba że przesuniesz suwak w trakcie grania. Po zakończeniu wraca poprzednia głośność.
+- Gdy Spotify było zamknięte, pierwsza sekunda lub kilka zagra z dotychczasową głośnością. Spotify pozwala ściszyć się dopiero, gdy już gra.
 - Gdy zatrzymasz lub zmienisz muzykę w samym Spotify, Winyl oddaje sterowanie.
 - Pauza dłuższa niż 15 minut kończy słuchanie.
 
@@ -80,12 +81,15 @@ Tych rzeczy nie da się sprawdzić testami na komputerze.
 
 **Głośność**
 - [ ] Na czas słuchania jest cicho, a po zakończeniu wraca poprzednia głośność.
+- [ ] Suwak w ustawieniach zmienia głośność w trakcie grania.
+- [ ] Ile trwa głośniejszy początek, gdy Spotify było zamknięte.
+- [ ] Po „Rozłącz” w trakcie grania muzyka staje i wraca poprzednia głośność.
 - [ ] Wraca też wtedy, gdy ubijesz aplikację w trakcie grania, zatrzymasz Spotify i otworzysz Winyla ponownie.
 
 **Oddawanie sterowania**
 - [ ] Po zatrzymaniu, przewinięciu lub zmianie muzyki w Spotify aplikacja przestaje sterować i mówi dlaczego.
 
-**Kłopoty**
+**Kłopoty** (przy każdym błędzie zapisz dokładny tekst, zwłaszcza to, co w nawiasie)
 - [ ] Tryb samolotowy w trakcie strony: komunikat o braku sieci, a po powrocie sieci dalszy ciąg.
 - [ ] Granie na innym urządzeniu Spotify Connect, wybranym w ustawieniach.
 

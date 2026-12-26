@@ -22,14 +22,26 @@ class SearchModel(private val graph: Graph) : ViewModel() {
 
     private val found = MutableStateFlow<SearchState>(SearchState.Idle)
     private var search: Job? = null
+    private var lastQuery = ""
 
     val state: StateFlow<SearchState> = combine(found, graph.library.records) { found, records ->
         if (found is SearchState.Results) found.copy(owned = records.mapTo(mutableSetOf()) { it.album.id }) else found
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchState.Idle)
 
+    init {
+        viewModelScope.launch {
+            graph.login.connected.collect {
+                if ((found.value as? SearchState.Failed)?.problem == Problem.LoginRequired) search()
+            }
+        }
+    }
+
+    /** Przy pustym polu powtarza ostatnie wyszukiwanie. */
     fun search() {
-        val text = query.trim()
+        val text = query.trim().ifEmpty { lastQuery }
         if (text.isEmpty()) return
+        query = text
+        lastQuery = text
         search?.cancel()
         found.value = SearchState.Loading
         search = viewModelScope.launch {

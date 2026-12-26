@@ -70,12 +70,7 @@ fun StartScreen(
 @Composable
 private fun LoginPrompt(login: LoginUi, onLogin: () -> Unit) {
     Message("Połącz konto Spotify Premium, żeby dodawać płyty i puszczać je z tej aplikacji.") {
-        PrimaryButton(
-            text = if (login.isFinishing) "Kończę logowanie" else "Połącz ze Spotify",
-            onClick = onLogin,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !login.isFinishing,
-        )
+        LoginButton(login, onLogin, Modifier.fillMaxWidth())
         if (login.problem != null) {
             Text(problemText(login.problem), style = MaterialTheme.typography.bodyMedium)
         }

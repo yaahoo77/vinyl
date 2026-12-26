@@ -257,17 +257,26 @@ internal fun Message(text: String, modifier: Modifier = Modifier, action: @Compo
 @Composable
 internal fun ProblemMessage(
     problem: Problem,
+    login: LoginUi,
     onRetry: () -> Unit,
     onLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Message(problemText(problem), modifier) {
-        if (problem == Problem.LOGIN_REQUIRED) {
-            PrimaryButton("Połącz ze Spotify", onLogin)
-        } else {
-            PrimaryButton("Spróbuj ponownie", onRetry)
-        }
+    if (problem == Problem.LoginRequired) {
+        Message(problemText(login.problem ?: problem), modifier) { LoginButton(login, onLogin) }
+    } else {
+        Message(problemText(problem), modifier) { PrimaryButton("Spróbuj ponownie", onRetry) }
     }
+}
+
+@Composable
+internal fun LoginButton(login: LoginUi, onLogin: () -> Unit, modifier: Modifier = Modifier) {
+    PrimaryButton(
+        text = if (login.isFinishing) "Kończę logowanie" else "Połącz ze Spotify",
+        onClick = onLogin,
+        modifier = modifier,
+        enabled = !login.isFinishing,
+    )
 }
 
 @Composable

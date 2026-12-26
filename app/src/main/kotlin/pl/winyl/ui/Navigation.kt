@@ -17,12 +17,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -54,17 +53,15 @@ fun Navigation(graph: Graph) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val library = viewModel { LibraryModel(graph) }
-    val player = viewModel { PlayerModel(graph.playback) }
+    val player = viewModel { PlayerModel(graph) }
     val playerUi by player.ui.collectAsStateWithLifecycle()
+    val loginUi by player.login.collectAsStateWithLifecycle()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val tab = Tab.entries.find { it.route == route }
 
     val login = { graph.login.start(context) }
     val openPlayer = { nav.navigate(PLAYER) { launchSingleTop = true } }
-    val play = rememberPlay { request ->
-        graph.playback.play(request)
-        openPlayer()
-    }
+    val play = rememberPlay(player, openPlayer)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -89,7 +86,7 @@ fun Navigation(graph: Graph) {
                 StartScreen(
                     ui = ui,
                     onLogin = login,
-                    onSettings = { nav.navigate(SETTINGS) },
+                    onSettings = { nav.open(SETTINGS) },
                     onAdd = { nav.openTab(Tab.ADD) },
                     onCollection = { nav.openTab(Tab.COLLECTION) },
                     onAlbum = nav::openAlbum,
@@ -104,11 +101,12 @@ fun Navigation(graph: Graph) {
                 val state by model.state.collectAsStateWithLifecycle()
                 SearchScreen(
                     ui = SearchUi(model.query, state),
+                    login = loginUi,
                     onQuery = { model.query = it },
                     onSearch = model::search,
                     onPick = { album ->
                         val isOwned = (state as? SearchState.Results)?.owned?.contains(album.id) == true
-                        if (isOwned) nav.openAlbum(album.id) else nav.navigate("sides/${album.id}")
+                        if (isOwned) nav.openAlbum(album.id) else nav.open("sides/${album.id}")
                     },
                     onLogin = login,
                 )
@@ -120,7 +118,7 @@ fun Navigation(graph: Graph) {
                     ui = ui,
                     onBack = nav::back,
                     onPlay = { side, track -> library.request(id, side, track)?.let(play) },
-                    onEditSides = { nav.navigate("sides/$id") },
+                    onEditSides = { nav.open("sides/$id") },
                     onDelete = {
                         nav.back()
                         library.delete(id)
@@ -135,12 +133,12 @@ fun Navigation(graph: Graph) {
                 val isNew = (ui as? SidesUi.Ready)?.isNew == true
                 SidesScreen(
                     ui = ui,
+                    login = loginUi,
                     onBack = nav::back,
                     onAssign = model::assign,
                     onSave = {
                         model.save {
-                            nav.back()
-                            if (isNew) nav.openAlbum(id)
+                            if (isNew) nav.navigate("album/$id") { popUpTo(SIDES) { inclusive = true } } else nav.back()
                         }
                     },
                     onRetry = model::load,
@@ -154,6 +152,7 @@ fun Navigation(graph: Graph) {
                 } else {
                     PlayerScreen(
                         ui = ui,
+                        login = loginUi,
                         onClose = nav::back,
                         onPause = player.playback::pause,
                         onResume = player.playback::resume,
@@ -186,15 +185,14 @@ fun Navigation(graph: Graph) {
 
 /** Bez zgody na powiadomienia słuchanie też działa, tylko bez przycisku Stop w powiadomieniu. */
 @Composable
-private fun rememberPlay(play: (PlayRequest) -> Unit): (PlayRequest) -> Unit {
-    if (Build.VERSION.SDK_INT < 33) return play
-    var waiting by remember { mutableStateOf<PlayRequest?>(null) }
+private fun rememberPlay(player: PlayerModel, openPlayer: () -> Unit): (PlayRequest) -> Unit {
+    if (Build.VERSION.SDK_INT < 33) return { player.play(it, openPlayer) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        waiting?.let(play)
-        waiting = null
+        player.awaitingPermission?.let { player.play(it, openPlayer) }
+        player.awaitingPermission = null
     }
     return { request ->
-        waiting = request
+        player.awaitingPermission = request
         permission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
@@ -205,12 +203,19 @@ private fun NavHostController.openTab(tab: Tab) = navigate(tab.route) {
     restoreState = true
 }
 
-/** Dwa szybkie dotknięcia strzałki nie mogą zdjąć także ekranu startowego. */
-private fun NavHostController.back() {
-    if (previousBackStackEntry != null) popBackStack()
+/** Drugie z dwóch szybkich dotknięć trafia już w znikający ekran i nie może otworzyć ani zamknąć kolejnego. */
+private val NavHostController.isSettled
+    get() = currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED
+
+private fun NavHostController.open(route: String) {
+    if (isSettled) navigate(route) { launchSingleTop = true }
 }
 
-private fun NavHostController.openAlbum(id: String) = navigate("album/$id")
+private fun NavHostController.back() {
+    if (isSettled && previousBackStackEntry != null) popBackStack()
+}
+
+private fun NavHostController.openAlbum(id: String) = open("album/$id")
 
 private fun Context.openInSpotify(albumId: String) {
     try {

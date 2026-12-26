@@ -52,7 +52,7 @@ class PlayerStateTest {
         val problem = SpotifyException.NoNetwork(Exception())
         val state = ui(SessionState.Active(sideA, Mode.PLAYING, 0, 0, problem))!!
         assertEquals(PlayerStatus.PLAYING, state.status)
-        assertEquals(Problem.NO_NETWORK, state.problem)
+        assertEquals(Problem.NoNetwork, state.problem)
     }
 
     @Test
@@ -68,7 +68,7 @@ class PlayerStateTest {
         assertEquals(PlayerStatus.OTHER_MUSIC, ended(EndReason.HandedOver(ManualChange.OTHER_MUSIC))!!.status)
         val failed = ended(EndReason.Failed(SpotifyException.PremiumRequired()))!!
         assertEquals(PlayerStatus.FAILED, failed.status)
-        assertEquals(Problem.PREMIUM_REQUIRED, failed.problem)
+        assertEquals(Problem.PremiumRequired, failed.problem)
     }
 
     @Test

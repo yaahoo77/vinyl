@@ -33,6 +33,7 @@ private const val LONG_SIDE_MS = 30 * 60_000L
 @Composable
 fun SidesScreen(
     ui: SidesUi,
+    login: LoginUi,
     onBack: () -> Unit,
     onAssign: (trackIndex: Int, letter: Char) -> Unit,
     onSave: () -> Unit,
@@ -46,7 +47,7 @@ fun SidesScreen(
             SidesUi.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 LoadingIndicator()
             }
-            is SidesUi.Failed -> ProblemMessage(ui.problem, onRetry, onLogin)
+            is SidesUi.Failed -> ProblemMessage(ui.problem, login, onRetry, onLogin)
             is SidesUi.Ready -> {
                 SideEditor(ui.album, ui.plan, isEnabled = !ui.isSaving, onAssign, Modifier.weight(1f))
                 PrimaryButton(

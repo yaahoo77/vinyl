@@ -41,6 +41,7 @@ private val MIN_COVER = 120.dp
 @Composable
 fun PlayerScreen(
     ui: PlayerUi,
+    login: LoginUi,
     onClose: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -57,8 +58,8 @@ fun PlayerScreen(
             val viewportHeight = constraints.maxHeight
             Box(Modifier.verticalScroll(rememberScrollState())) {
                 CoverWithDetails(viewportHeight, ui.coverUrl) {
-                    TrackDetails(ui)
-                    Controls(ui, onPause, onResume, onEnd, onNextSide, onRetry, onLogin)
+                    TrackDetails(ui, login)
+                    Controls(ui, login, onPause, onResume, onEnd, onNextSide, onRetry, onLogin)
                 }
             }
         }
@@ -120,7 +121,7 @@ private fun CoverWithDetails(viewportHeight: Int, coverUrl: String?, details: @C
 }
 
 @Composable
-private fun TrackDetails(ui: PlayerUi) {
+private fun TrackDetails(ui: PlayerUi, login: LoginUi) {
     // Po zakończeniu miejsce na płycie nie jest już śledzone, więc nie pokazujemy go jako bieżącego.
     val place = if (ui.status.isOver) "" else ", utwór ${ui.trackNumber} z ${ui.trackCount}"
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
@@ -144,7 +145,7 @@ private fun TrackDetails(ui: PlayerUi) {
             style = MaterialTheme.typography.bodyMedium,
         )
         if (!ui.status.isOver) Progress(ui.positionMs, ui.durationMs, Modifier.padding(top = 16.dp))
-        Status(ui, Modifier.padding(top = 8.dp))
+        Status(ui, login, Modifier.padding(top = 8.dp))
     }
 }
 
@@ -164,12 +165,12 @@ private fun Progress(positionMs: Long, durationMs: Long, modifier: Modifier) {
 }
 
 @Composable
-private fun Status(ui: PlayerUi, modifier: Modifier) {
+private fun Status(ui: PlayerUi, login: LoginUi, modifier: Modifier) {
     // Kłopot w trakcie grania stoi obok stanu, a nie zamiast niego: muzyka mogła nie przerwać.
     val passingProblem = ui.problem.takeUnless { ui.status.isOver }
     Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         Text(
-            text = statusText(ui),
+            text = login.problem?.takeIf { ui.needsLogin }?.let(::problemText) ?: statusText(ui),
             color = if (ui.status == PlayerStatus.PLAYING) WinylColors.Green else WinylColors.TextSecondary,
             style = MaterialTheme.typography.bodyMedium,
             // Stała wysokość, żeby okładka nie zmieniała rozmiaru razem z długością komunikatu.
@@ -184,6 +185,7 @@ private fun Status(ui: PlayerUi, modifier: Modifier) {
 @Composable
 private fun Controls(
     ui: PlayerUi,
+    login: LoginUi,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onEnd: () -> Unit,
@@ -198,7 +200,7 @@ private fun Controls(
     ) {
         Box(Modifier.heightIn(min = 72.dp), contentAlignment = Alignment.Center) {
             when {
-                ui.status.isOver -> OverAction(ui, onNextSide, onRetry, onLogin)
+                ui.status.isOver -> OverAction(ui, login, onNextSide, onRetry, onLogin)
                 ui.status == PlayerStatus.PLAYING || ui.status == PlayerStatus.PAUSED ->
                     PlayPauseButton(ui.status == PlayerStatus.PAUSED, onPause, onResume, size = 72.dp)
                 // Przed startem nie ma jeszcze czego wstrzymać.
@@ -210,11 +212,17 @@ private fun Controls(
 }
 
 @Composable
-private fun OverAction(ui: PlayerUi, onNextSide: () -> Unit, onRetry: () -> Unit, onLogin: () -> Unit) {
+private fun OverAction(
+    ui: PlayerUi,
+    login: LoginUi,
+    onNextSide: () -> Unit,
+    onRetry: () -> Unit,
+    onLogin: () -> Unit,
+) {
     when {
         ui.status == PlayerStatus.SIDE_FINISHED && ui.nextSide != null ->
             PrimaryButton("Puść stronę ${ui.nextSide}", onNextSide)
-        ui.problem == Problem.LOGIN_REQUIRED -> PrimaryButton("Połącz ze Spotify", onLogin)
+        ui.needsLogin -> LoginButton(login, onLogin)
         else -> PrimaryButton("Puść ponownie", onRetry)
     }
 }

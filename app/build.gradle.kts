@@ -87,10 +87,3 @@ dependencies {
     testImplementation(libs.coil.test)
     debugImplementation(libs.compose.ui.test.manifest)
 }
-
-// TYMCZASOWE
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    val log = rootProject.file("build/log-$name.txt")
-    doFirst { log.writeText("") }
-    logging.addStandardErrorListener { message -> log.appendText(message.toString()) }
-}

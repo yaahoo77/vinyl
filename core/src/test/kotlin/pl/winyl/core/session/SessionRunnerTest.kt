@@ -802,17 +802,59 @@ class SessionRunnerTest {
     }
 
     @Test
-    fun `wznowienie na zniknietym urzadzeniu zostaje w pauzie`() = with(Fixture().playing()) {
+    fun `wznowienie na zniknietym urzadzeniu konczy sesje, zeby dalo sie puscic strone od nowa`() =
+        with(Fixture().playing()) {
+            runner.pause()
+            advance(MINUTE)
+            spotify.commandError = { SpotifyException.DeviceUnavailable() }
+            val sent = commandsDuring {
+                runner.resume()
+                advance(1_000)
+            }
+            assertEquals(resume, sent.first())
+            val reason = (runner.state.value as SessionState.Ended).reason as EndReason.Failed
+            assertTrue(reason.error is SpotifyException.DeviceUnavailable)
+        }
+
+    @Test
+    fun `pauza po wznowieniu, ktore nie doszlo bez sieci, nie jest reczna zmiana`() = with(Fixture().playing()) {
         runner.pause()
         advance(MINUTE)
-        spotify.commandError = { SpotifyException.DeviceUnavailable() }
-        val sent = commandsDuring {
-            runner.resume()
-            advance(1_000)
-        }
-        assertEquals(listOf(resume), sent)
+        spotify.commandError = { SpotifyException.NoNetwork(Exception()) }
+        spotify.readError = SpotifyException.NoNetwork(Exception())
+        runner.resume()
+        advance(30_000)
+        runner.pause()
+        advance(5_000)
+        spotify.commandError = { null }
+        spotify.readError = null
+        advance(2 * MINUTE)
         assertEquals(Mode.PAUSED, active.mode)
-        assertTrue(active.problem is SpotifyException.DeviceUnavailable)
+    }
+
+    @Test
+    fun `zmiana glosnosci w trakcie sesji dziala od razu, a po sesji wraca ta sprzed niej`() =
+        with(Fixture().playing()) {
+            for (percent in listOf(60, 10)) {
+                runner.setVolume(percent)
+                advance(10_000)
+                assertEquals(percent, spotify.volumeOf(PHONE))
+                assertEquals(SavedVolume(PHONE, USER_VOLUME, percent), memory.load())
+            }
+            assertTrue(spotify.isPlaying)
+            runner.end()
+            advance(MINUTE)
+            assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+        }
+
+    @Test
+    fun `start tej samej strony z inna glosnoscia ustawia nowa`() = with(Fixture().playing()) {
+        runner.start(side(0, PHONE), volumePercent = 50)
+        advance(10_000)
+        assertEquals(50, spotify.volumeOf(PHONE))
+        runner.end()
+        advance(MINUTE)
+        assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
     }
 
     // Głośność po zabiciu procesu

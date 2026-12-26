@@ -69,7 +69,7 @@ internal object Mocks {
     /** Strona A ma ponad 30 minut. */
     val longSidePlan = SidePlan(longAlbum.tracks, listOf('A', 'A', 'A', 'B', 'B', 'B'))
 
-    val albumUi = AlbumUi(album, plan.sides, playCount = 5, playing = null)
+    val albumUi = AlbumUi(album, plan.sides, playCount = 5, playingUri = null)
 
     val albums = listOf(
         AlbumItem("ogrod", "Ogród na dachu", "Kwartet Latarników", "1983", COVERS + "ogrod", 2, 1),

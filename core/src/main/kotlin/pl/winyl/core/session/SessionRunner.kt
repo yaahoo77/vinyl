@@ -52,6 +52,11 @@ class SessionRunner(
         events.trySend(SessionEvent.Start(selection, trackIndex, positionMs, volumePercent))
     }
 
+    /** Zmienia głośność trwającej sesji. Po niej i tak wraca głośność sprzed sesji. */
+    fun setVolume(percent: Int) {
+        events.trySend(SessionEvent.ChangeVolume(percent))
+    }
+
     fun pause() {
         events.trySend(SessionEvent.Pause)
     }

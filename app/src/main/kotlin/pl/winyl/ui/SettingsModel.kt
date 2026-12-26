@@ -58,10 +58,10 @@ class SettingsModel(private val graph: Graph) : ViewModel() {
 
     fun setDevice(device: DeviceItem?) = graph.settings.setDevice(device)
 
-    fun setVolume(percent: Int) = graph.settings.setVolume(percent)
-
-    fun logout() {
-        graph.playback.end()
-        graph.login.logout()
+    fun setVolume(percent: Int) {
+        graph.settings.setVolume(percent)
+        graph.playback.setVolume(percent)
     }
+
+    fun logout() = graph.logout()
 }

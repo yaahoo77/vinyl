@@ -33,7 +33,7 @@ class LibraryModel(private val graph: Graph) : ViewModel() {
 
     fun album(id: String): Flow<AlbumUi?> = combine(records, graph.playback.snapshots) { records, snapshot ->
         records?.find { it.album.id == id }?.let { record ->
-            AlbumUi(record.album, record.sides, record.plays.size, snapshot.playingOn(record.album.id))
+            AlbumUi(record.album, record.sides, record.plays.size, snapshot.playingUri(record.album.id))
         }
     }
 
@@ -83,12 +83,9 @@ private fun Record.toItem() = AlbumItem(
     playCount = plays.size,
 )
 
-private fun PlaybackSnapshot.playingOn(albumId: String): PlayingTrack? {
+/** Po adresie, a nie po numerze, bo podział na strony można zmienić w trakcie grania. */
+private fun PlaybackSnapshot.playingUri(albumId: String): String? {
     val active = (state as? PlaybackState.InSession)?.session as? SessionState.Active ?: return null
-    if (active.selection.album.id != albumId) return null
-    return PlayingTrack(
-        sideIndex = active.selection.sideIndex,
-        trackIndex = active.positionAt(nowMs).trackIndex,
-        isPlaying = active.mode == Mode.PLAYING,
-    )
+    if (active.mode != Mode.PLAYING || active.selection.album.id != albumId) return null
+    return active.selection.side.tracks[active.positionAt(nowMs).trackIndex].uri
 }

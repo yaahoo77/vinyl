@@ -17,14 +17,15 @@ class DeviceFinder(
     private val phoneNames: () -> List<String>,
     private val openSpotify: () -> Boolean,
 ) {
-    suspend fun find(chosen: DeviceItem?, onOpeningSpotify: () -> Unit): Device {
+    /** [reopen]: telefon może być na liście, chociaż Spotify śpi i nie reaguje, więc trzeba je otworzyć mimo to. */
+    suspend fun find(chosen: DeviceItem?, reopen: Boolean = false, onOpeningSpotify: () -> Unit): Device {
         val devices = player.devices()
         if (chosen != null) {
             // Spotify nie gwarantuje stałych identyfikatorów, nazwa zmienia się rzadziej.
             return devices.find { it.id == chosen.id } ?: devices.find { it.name == chosen.name }
                 ?: throw SpotifyException.DeviceUnavailable()
         }
-        thisPhone(devices)?.let { return it }
+        if (!reopen) thisPhone(devices)?.let { return it }
         if (!openSpotify()) throw SpotifyNotInstalled()
         onOpeningSpotify()
         repeat(ATTEMPTS) {

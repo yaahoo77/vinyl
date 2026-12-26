@@ -7,21 +7,23 @@ import pl.winyl.core.session.SidePlan
 
 enum class Tab { START, COLLECTION, ADD }
 
-enum class Problem {
-    NO_NETWORK,
-    LOGIN_REQUIRED,
+sealed interface Problem {
+    data object NoNetwork : Problem
+    data object LoginRequired : Problem
 
     /** Użytkownik odmówił zgody na stronie Spotify. */
-    LOGIN_DENIED,
-    LOGIN_FAILED,
-    PREMIUM_REQUIRED,
-    DEVICE_UNAVAILABLE,
-    SPOTIFY_MISSING,
-    RATE_LIMITED,
+    data object LoginDenied : Problem
+    data object LoginFailed : Problem
+    data object PremiumRequired : Problem
+    data object DeviceUnavailable : Problem
+    data object SpotifyMissing : Problem
+    data object RateLimited : Problem
 
     /** Wyczerpany limit konta deweloperskiego; ponawianie nie pomoże. */
-    QUOTA_EXCEEDED,
-    OTHER,
+    data object QuotaExceeded : Problem
+
+    /** [details]: to, co odpowiedziało Spotify, żeby nieznany błąd dało się rozpoznać. */
+    data class Other(val details: String?) : Problem
 }
 
 data class LoginUi(val isLoggedIn: Boolean, val isFinishing: Boolean = false, val problem: Problem? = null)
@@ -52,10 +54,8 @@ data class StartUi(val login: LoginUi, val recent: List<AlbumItem>, val albums: 
 /** Albumy alfabetycznie według wykonawcy, historia od najnowszych. */
 data class CollectionUi(val albums: List<AlbumItem>, val history: List<HistoryItem>)
 
-data class AlbumUi(val album: Album, val sides: List<Side>, val playCount: Int, val playing: PlayingTrack?)
-
-/** Bieżące miejsce na tej płycie. [isPlaying] jest false na pauzie i przed startem. */
-data class PlayingTrack(val sideIndex: Int, val trackIndex: Int, val isPlaying: Boolean)
+/** [playingUri]: utwór z tej płyty, który właśnie gra. Null także na pauzie. */
+data class AlbumUi(val album: Album, val sides: List<Side>, val playCount: Int, val playingUri: String?)
 
 data class SearchUi(val query: String, val state: SearchState)
 
@@ -93,6 +93,9 @@ enum class PlayerStatus(val isOver: Boolean = false) {
     /** Spotify przyjęło polecenie, ale nie zaczęło grać. */
     NOT_STARTED(isOver = true),
 
+    /** Granie przerwał brak logowania, a konto jest już z powrotem połączone. */
+    RECONNECTED(isOver = true),
+
     /** Przyczyna jest w [PlayerUi.problem]. */
     FAILED(isOver = true),
 }
@@ -112,7 +115,9 @@ data class PlayerUi(
     /** Przy [PlayerStatus.PLAYING] i [PlayerStatus.PAUSED] to chwilowy kłopot, np. brak sieci. */
     val problem: Problem? = null,
     val nextSide: Char? = null,
-)
+) {
+    val needsLogin: Boolean get() = status == PlayerStatus.FAILED && problem == Problem.LoginRequired
+}
 
 data class DeviceItem(val id: String, val name: String)
 

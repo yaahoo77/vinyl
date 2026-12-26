@@ -4,16 +4,16 @@ import java.time.Instant
 import java.time.ZonedDateTime
 
 fun problemText(problem: Problem): String = when (problem) {
-    Problem.NO_NETWORK -> "Brak połączenia z internetem."
-    Problem.LOGIN_REQUIRED -> "Konto Spotify nie jest połączone."
-    Problem.LOGIN_DENIED -> "Odmówiono zgody na stronie Spotify."
-    Problem.LOGIN_FAILED -> "Logowanie nie powiodło się."
-    Problem.PREMIUM_REQUIRED -> "Sterowanie odtwarzaniem wymaga Spotify Premium."
-    Problem.DEVICE_UNAVAILABLE -> "Spotify nie widzi wybranego urządzenia."
-    Problem.SPOTIFY_MISSING -> "Na telefonie nie ma aplikacji Spotify."
-    Problem.RATE_LIMITED -> "Za dużo zapytań do Spotify. Odczekaj chwilę."
-    Problem.QUOTA_EXCEEDED -> "Wyczerpany limit zapytań do Spotify. Spróbuj później."
-    Problem.OTHER -> "Spotify zwróciło błąd."
+    Problem.NoNetwork -> "Brak połączenia z internetem."
+    Problem.LoginRequired -> "Konto Spotify nie jest połączone."
+    Problem.LoginDenied -> "Odmówiono zgody na stronie Spotify."
+    Problem.LoginFailed -> "Logowanie nie powiodło się."
+    Problem.PremiumRequired -> "Sterowanie odtwarzaniem wymaga Spotify Premium."
+    Problem.DeviceUnavailable -> "Spotify nie widzi wybranego urządzenia."
+    Problem.SpotifyMissing -> "Na telefonie nie ma aplikacji Spotify."
+    Problem.RateLimited -> "Za dużo zapytań do Spotify. Odczekaj chwilę."
+    Problem.QuotaExceeded -> "Wyczerpany limit zapytań do Spotify. Spróbuj później."
+    is Problem.Other -> if (problem.details == null) "Spotify zwróciło błąd." else "Spotify zwróciło błąd (${problem.details})."
 }
 
 internal fun statusText(ui: PlayerUi): String = when (ui.status) {
@@ -27,7 +27,8 @@ internal fun statusText(ui: PlayerUi): String = when (ui.status) {
     PlayerStatus.SEEKED -> "Przewinięto w Spotify. Oddaję sterowanie."
     PlayerStatus.OTHER_DEVICE -> "Spotify gra na innym urządzeniu. Oddaję sterowanie."
     PlayerStatus.NOT_STARTED -> "Spotify nie zaczęło grać."
-    PlayerStatus.FAILED -> problemText(ui.problem ?: Problem.OTHER)
+    PlayerStatus.RECONNECTED -> "Konto Spotify jest już połączone."
+    PlayerStatus.FAILED -> problemText(ui.problem ?: Problem.Other(null))
 }
 
 internal fun playsText(count: Int) = counted(count, "odsłuch", "odsłuchy", "odsłuchów")

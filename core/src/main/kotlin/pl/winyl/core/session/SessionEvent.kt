@@ -16,6 +16,8 @@ internal sealed interface SessionEvent {
         val volumePercent: Int,
     ) : SessionEvent
 
+    /** Nowa głośność na resztę sesji. */
+    data class ChangeVolume(val percent: Int) : SessionEvent
     data object Pause : SessionEvent
     data object Resume : SessionEvent
     data object End : SessionEvent

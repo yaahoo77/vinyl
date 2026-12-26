@@ -10,6 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import pl.winyl.core.SpotifyException
 import pl.winyl.core.spotify.LoginFailed
@@ -32,6 +36,9 @@ class Login(
         LoginUi(loggedIn, progress.isFinishing, progress.problem.takeUnless { loggedIn })
     }
 
+    /** Kolejne połączenia konta w trakcie działania aplikacji. */
+    val connected: Flow<Unit> = isLoggedIn.distinctUntilChanged().drop(1).filter { it }.map {}
+
     fun start(context: Context) {
         val login = auth.newLogin()
         prefs.edit(commit = true) {
@@ -42,7 +49,7 @@ class Login(
             CustomTabsIntent.Builder().build().launchUrl(context, auth.authorizeUrl(login).toUri())
             Progress()
         } catch (_: ActivityNotFoundException) {
-            Progress(problem = Problem.LOGIN_FAILED)
+            Progress(problem = Problem.LoginFailed)
         }
     }
 
@@ -59,8 +66,8 @@ class Login(
                 if (e.reason != LoginFailed.Reason.STATE_MISMATCH) forget()
                 when (e.reason) {
                     LoginFailed.Reason.STATE_MISMATCH -> null
-                    LoginFailed.Reason.DENIED -> Problem.LOGIN_DENIED
-                    LoginFailed.Reason.REJECTED -> Problem.LOGIN_FAILED
+                    LoginFailed.Reason.DENIED -> Problem.LoginDenied
+                    LoginFailed.Reason.REJECTED -> Problem.LoginFailed
                 }
             } catch (e: SpotifyException) {
                 e.toProblem()
@@ -69,9 +76,7 @@ class Login(
         }
     }
 
-    fun logout() {
-        scope.launch { auth.logout() }
-    }
+    suspend fun logout() = auth.logout()
 
     private fun pending(): PendingLogin? {
         val state = prefs.getString(STATE, null) ?: return null

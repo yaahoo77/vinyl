@@ -50,7 +50,7 @@ class LoginTest {
         val afterRestart = newLogin()
         afterRestart.finish("${SpotifyAuth.REDIRECT_URI}?code=abc&state=$state")
         // Doszło aż do wymiany kodu, czyli state i verifier zostały odczytane.
-        assertEquals(Problem.NO_NETWORK, afterRestart.awaitProblem().problem)
+        assertEquals(Problem.NoNetwork, afterRestart.awaitProblem().problem)
     }
 
     @Test
@@ -58,7 +58,7 @@ class LoginTest {
         val login = newLogin()
         val state = startedState(login)
         login.finish("${SpotifyAuth.REDIRECT_URI}?error=access_denied&state=$state")
-        assertEquals(Problem.LOGIN_DENIED, login.awaitProblem().problem)
+        assertEquals(Problem.LoginDenied, login.awaitProblem().problem)
         assertTrue(prefs.all.isEmpty())
     }
 

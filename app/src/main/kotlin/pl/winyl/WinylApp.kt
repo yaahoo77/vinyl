@@ -9,6 +9,9 @@ import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.core.session.SessionRunner
 import pl.winyl.core.spotify.SpotifyApi
 import pl.winyl.core.spotify.SpotifyAuth
@@ -57,8 +60,18 @@ class Graph(private val app: Application) {
         finder = finder,
         settings = settings,
         nowMs = SystemClock::elapsedRealtime,
+        findRecord = { albumId -> library.records.first().find { it.album.id == albumId } },
         startService = { PlaybackService.start(app) },
     )
+
+    /** Bez tokenów nie da się już zatrzymać muzyki ani oddać głośności, więc kasujemy je dopiero po sprzątaniu. */
+    fun logout() {
+        scope.launch {
+            playback.end()
+            withTimeoutOrNull(LOGOUT_LIMIT_MS) { playback.isBusy.first { !it } }
+            login.logout()
+        }
+    }
 
     private fun prefs(name: String) = app.getSharedPreferences(name, Context.MODE_PRIVATE)
 
@@ -77,5 +90,6 @@ class Graph(private val app: Application) {
 
     private companion object {
         const val SPOTIFY_PACKAGE = "com.spotify.music"
+        const val LOGOUT_LIMIT_MS = 15_000L
     }
 }

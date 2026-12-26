@@ -21,6 +21,7 @@ import pl.winyl.core.Track
 import pl.winyl.core.session.SessionRunner
 import pl.winyl.core.session.SidePlan
 import pl.winyl.data.PrefsVolumeMemory
+import pl.winyl.data.Record
 import pl.winyl.data.Settings
 import pl.winyl.spotify.DeviceFinder
 import pl.winyl.ui.PlayerStatus
@@ -37,6 +38,7 @@ class PlaybackTest {
     private class Setup(val playback: Playback, val player: FakePlayer) {
         var serviceStarts = 0
         var listened = 0
+        var record: Record? = null
         val ui: PlayerUi? get() = playback.snapshot().toPlayerUi()
     }
 
@@ -57,6 +59,7 @@ class PlaybackTest {
             finder = DeviceFinder(player, { listOf("Mój telefon") }) { isSpotifyInstalled },
             settings = Settings(prefs("settings")),
             nowMs = { currentTime },
+            findRecord = { setup.record },
             startService = { setup.serviceStarts++ },
         )
         setup = Setup(playback, player)
@@ -98,6 +101,28 @@ class PlaybackTest {
     }
 
     @Test
+    fun `następna strona pochodzi z podziału poprawionego w trakcie grania`() = runTest {
+        val setup = setup()
+        setup.playback.play(request)
+        pass(11 * MINUTE)
+        setup.record = Record(album, SidePlan(tracks, listOf('A', 'A', 'A', 'B')), addedAtMs = 0, plays = emptyList())
+        setup.playback.playNextSide()
+        pass(10_000)
+        assertEquals("Utwór 4", setup.ui?.trackTitle)
+    }
+
+    @Test
+    fun `suwak głośności działa w trakcie grania`() = runTest {
+        val setup = setup()
+        setup.playback.play(request)
+        pass(10_000)
+        setup.playback.setVolume(45)
+        pass(10_000)
+        assertEquals("volume 45", setup.player.calls.last())
+        assertEquals(PlayerStatus.PLAYING, setup.ui?.status)
+    }
+
+    @Test
     fun `zakończenie chowa odtwarzacz, zatrzymuje muzykę i sprząta`() = runTest {
         val setup = setup()
         setup.playback.play(request)
@@ -117,7 +142,7 @@ class PlaybackTest {
         setup.playback.play(request)
         pass(1_000)
         assertEquals(PlayerStatus.FAILED, setup.ui?.status)
-        assertEquals(Problem.SPOTIFY_MISSING, setup.ui?.problem)
+        assertEquals(Problem.SpotifyMissing, setup.ui?.problem)
         assertFalse(setup.playback.isBusy.value)
         setup.playback.end()
         pass(1_000)
@@ -131,7 +156,7 @@ class PlaybackTest {
         pass(2 * MINUTE)
         setup.player.error = SpotifyException.LoginRequired()
         pass(MINUTE)
-        assertEquals(Problem.LOGIN_REQUIRED, setup.ui?.problem)
+        assertEquals(Problem.LoginRequired, setup.ui?.problem)
         setup.player.error = null
         pass(3 * MINUTE)
         setup.playback.retry()

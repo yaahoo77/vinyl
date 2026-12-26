@@ -61,6 +61,7 @@ class ScreenTest {
     private fun Player(ui: PlayerUi, modifier: Modifier = Modifier) {
         PlayerScreen(
             ui = ui,
+            login = LoginUi(isLoggedIn = false),
             onClose = { calls += "zwiń" },
             onPause = { calls += "pauza" },
             onResume = { calls += "wznów" },
@@ -116,7 +117,7 @@ class ScreenTest {
 
     @Test
     fun `brak logowania w odtwarzaczu prowadzi do Spotify`() {
-        show { Player(Mocks.player.copy(status = PlayerStatus.FAILED, problem = Problem.LOGIN_REQUIRED)) }
+        show { Player(Mocks.player.copy(status = PlayerStatus.FAILED, problem = Problem.LoginRequired)) }
         compose.onNodeWithText("Puść ponownie").assertDoesNotExist()
         compose.onNodeWithText("Połącz ze Spotify").performClick()
         assertCalls("zaloguj")
@@ -153,6 +154,7 @@ class ScreenTest {
         show {
             SearchScreen(
                 ui = ui,
+                login = LoginUi(isLoggedIn = false),
                 onQuery = { ui = ui.copy(query = it) },
                 onSearch = { calls += "szukaj ${ui.query}" },
                 onPick = {},
@@ -163,12 +165,12 @@ class ScreenTest {
         compose.onNode(hasSetTextAction()).performImeAction()
         assertCalls("szukaj semafor")
 
-        compose.runOnIdle { ui = ui.copy(state = SearchState.Failed(Problem.NO_NETWORK)) }
+        compose.runOnIdle { ui = ui.copy(state = SearchState.Failed(Problem.NoNetwork)) }
         compose.onNodeWithText("Połącz ze Spotify").assertDoesNotExist()
         compose.onNodeWithText("Spróbuj ponownie").performClick()
         assertCalls("szukaj semafor", "szukaj semafor")
 
-        compose.runOnIdle { ui = ui.copy(state = SearchState.Failed(Problem.LOGIN_REQUIRED)) }
+        compose.runOnIdle { ui = ui.copy(state = SearchState.Failed(Problem.LoginRequired)) }
         compose.onNodeWithText("Połącz ze Spotify").performClick()
         assertCalls("szukaj semafor", "szukaj semafor", "zaloguj")
     }
@@ -180,6 +182,7 @@ class ScreenTest {
         show {
             SidesScreen(
                 ui = SidesUi.Ready(Mocks.album, plan, isNew = true),
+                login = LoginUi(isLoggedIn = false),
                 onBack = {},
                 onAssign = { trackIndex, letter -> plan = plan.assign(trackIndex, letter) },
                 onSave = {},
@@ -202,6 +205,7 @@ class ScreenTest {
         show {
             SidesScreen(
                 ui = SidesUi.Ready(Mocks.album, Mocks.plan, isNew = false, isSaving = true),
+                login = LoginUi(isLoggedIn = false),
                 onBack = {},
                 onAssign = { _, _ -> },
                 onSave = {},

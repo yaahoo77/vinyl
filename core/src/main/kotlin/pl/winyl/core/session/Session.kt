@@ -114,6 +114,7 @@ internal data class Session(
         val handled = when (event) {
             SessionEvent.Launched -> copy(isRecovering = remembered != null)
             is SessionEvent.Start -> start(event, nowMs)
+            is SessionEvent.ChangeVolume -> changeVolume(event.percent)
             SessionEvent.Pause -> pause(nowMs)
             SessionEvent.Resume -> resume(nowMs)
             SessionEvent.End -> end()
@@ -148,13 +149,29 @@ internal data class Session(
                 sentCommand is Command.FindDevice && sentCommand.deviceId == deviceId -> emptyList()
                 queuedSearch >= 0 -> queue.take(queuedSearch + 1)
                 deviceId == lowered?.saved?.deviceId || deviceId == previous?.deviceId ->
-                    queue.filterIsInstance<Command.SetVolume>() + inOrder(deviceId) + starting.playCommand()
+                    (if (lowered != null) withVolume(deviceId, event.volumePercent) else queue)
+                        .filterIsInstance<Command.SetVolume>() + inOrder(deviceId) + starting.playCommand()
                 else -> listOfNotNull(playingOn?.takeIf { it != deviceId }?.let(Command::Pause), search)
             },
             finishedAtMs = null,
             suspected = false,
             listenedMs = if (previous?.isSameSideAs(selection) == true) listenedMs else 0,
         )
+    }
+
+    private fun changeVolume(percent: Int): Session {
+        val deviceId = (state as? SessionState.Active)?.selection?.deviceId ?: return this
+        return copy(queue = withVolume(deviceId, percent))
+    }
+
+    /** Kolejka z nową głośnością na czas sesji. Do przywrócenia zostaje ta sprzed pierwszej zmiany. */
+    private fun withVolume(deviceId: String, percent: Int): List<Command> {
+        val waiting = queue.filterIsInstance<Command.SetVolume>().find { it.deviceId == deviceId }
+        val saved = lowered?.saved?.takeIf { it.deviceId == deviceId }
+        val reported = lastPlayback?.device?.takeIf { it.id == deviceId && it.supportsVolume }?.volumePercent
+        val previous = waiting?.previous ?: saved?.previousPercent ?: reported ?: return queue
+        if (percent == (waiting?.percent ?: saved?.loweredPercent ?: reported)) return queue
+        return listOf(Command.SetVolume(deviceId, percent, previous)) + (queue - listOfNotNull(waiting).toSet())
     }
 
     private fun deviceFound(device: Device?, nowMs: Long): Session {
@@ -204,8 +221,9 @@ internal data class Session(
             return copy(queue = queue.dropLast(1), state = active.copy(mode = Mode.PAUSED))
         }
         val paused = active.copy(mode = Mode.PAUSED)
-        // Szacunek nie zastąpi odczytu za granicą utworów (przesuwa ją przenikanie) ani przed potwierdzeniem startu.
-        val isReliable = active.mode == Mode.PLAYING &&
+        // Szacunek nie zastąpi odczytu za granicą utworów (przesuwa ją przenikanie) ani przed potwierdzeniem startu
+        // lub wznowienia, bo wtedy muzyka mogła cały czas stać.
+        val isReliable = active.mode == Mode.PLAYING && sent?.command !is Command.Resume &&
             active.positionAt(nowMs).trackIndex == paused.positionAt(nowMs).trackIndex
         return copy(
             queue = queue + Command.Pause(active.selection.deviceId),
@@ -265,6 +283,8 @@ internal data class Session(
             error is SpotifyException.NoNetwork ->
                 answered.copy(sent = sent.copy(confirmUntilMs = nowMs), state = active.copy(problem = error))
             command is Command.Play -> answered.fail(error)
+            // Spotify przestało działać w czasie pauzy: samo wznawianie już nie pomoże, trzeba puścić stronę od nowa.
+            command is Command.Resume && error is SpotifyException.DeviceUnavailable -> answered.fail(error)
             else -> answered.undo(command, active.copy(problem = error))
         }
     }

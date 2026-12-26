@@ -36,6 +36,13 @@ class DeviceFinderTest {
     }
 
     @Test
+    fun `po nieudanym starcie otwiera Spotify, chociaż telefon jest na liście`() = runTest {
+        player.devices = listOf(device("p", "SM-1"))
+        assertEquals("p", finder().find(chosen = null, reopen = true) {}.id)
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `gdy telefon się nie pojawi, kończy z błędem zamiast czekać bez końca`() = runTest {
         player.devices = emptyList()
         val error = runCatching { finder().find(chosen = null) {} }.exceptionOrNull()

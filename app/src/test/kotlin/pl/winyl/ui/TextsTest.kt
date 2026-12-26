@@ -54,12 +54,16 @@ class TextsTest {
 
     @Test
     fun `każdy stan i każdy problem ma własny tekst`() {
-        val problems = Problem.entries.map(::problemText)
+        val problems = listOf(
+            Problem.NoNetwork, Problem.LoginRequired, Problem.LoginDenied, Problem.LoginFailed, Problem.PremiumRequired,
+            Problem.DeviceUnavailable, Problem.SpotifyMissing, Problem.RateLimited, Problem.QuotaExceeded,
+            Problem.Other(null), Problem.Other("HTTP 403"),
+        ).map(::problemText)
         assertEquals(problems.size, problems.toSet().size)
 
-        val player = Mocks.player.copy(problem = Problem.NO_NETWORK)
+        val player = Mocks.player.copy(problem = Problem.NoNetwork)
         val statuses = PlayerStatus.entries.map { statusText(player.copy(status = it)) }
         assertEquals(statuses.size, statuses.toSet().size)
-        assertTrue(problemText(Problem.NO_NETWORK) in statuses)
+        assertTrue(problemText(Problem.NoNetwork) in statuses)
     }
 }

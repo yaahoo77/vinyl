@@ -25,6 +25,7 @@ import pl.winyl.core.session.Mode
 import pl.winyl.core.session.Selection
 import pl.winyl.core.session.SessionRunner
 import pl.winyl.core.session.SessionState
+import pl.winyl.data.Record
 import pl.winyl.data.Settings
 import pl.winyl.spotify.DeviceFinder
 import pl.winyl.spotify.SpotifyNotInstalled
@@ -63,6 +64,7 @@ class Playback(
     private val finder: DeviceFinder,
     private val settings: Settings,
     private val nowMs: () -> Long,
+    private val findRecord: suspend (albumId: String) -> Record?,
     private val startService: () -> Unit,
 ) {
     /** Null: o stanie decyduje sesja. */
@@ -120,12 +122,16 @@ class Playback(
 
     /** Wywoływać tylko z widocznego ekranu: z tła Android nie pozwala uruchomić usługi ani otworzyć Spotify. */
     fun play(request: PlayRequest) {
+        play(request, reopenSpotify = false)
+    }
+
+    private fun play(request: PlayRequest, reopenSpotify: Boolean) {
         preparing?.cancel()
         preparation.value = PlaybackState.Preparing(request)
         startService()
         preparing = scope.launch {
             val problem = try {
-                val device = finder.find(settings.device.value) {
+                val device = finder.find(settings.device.value, reopenSpotify) {
                     preparation.value = PlaybackState.Preparing(request, isOpeningSpotify = true)
                 }
                 val selection = Selection(request.album, request.sides, request.sideIndex, device.id)
@@ -136,12 +142,14 @@ class Playback(
             } catch (e: SpotifyException) {
                 e.toProblem()
             } catch (_: SpotifyNotInstalled) {
-                Problem.SPOTIFY_MISSING
+                Problem.SpotifyMissing
             }
             if (problem != null) runner.end()
             preparation.value = problem?.let { PlaybackState.NotPrepared(request, it) }
         }
     }
+
+    fun setVolume(percent: Int) = runner.setVolume(percent)
 
     fun pause() = runner.pause()
 
@@ -164,8 +172,9 @@ class Playback(
                 val now = nowMs()
                 val position = state.lastActive?.takeIf { it.offsetAt(now) < selection.side.durationMs }?.positionAt(now)
                 play(
-                    if (position == null) request
+                    request = if (position == null) request
                     else request.copy(trackIndex = position.trackIndex, positionMs = position.positionMs),
+                    reopenSpotify = (state.session as? SessionState.Ended)?.reason == EndReason.NotStarted,
                 )
             }
             else -> Unit
@@ -173,9 +182,17 @@ class Playback(
     }
 
     fun playNextSide() {
-        val finished = runner.state.value as? SessionState.SideFinished ?: return
-        val next = finished.selection.nextSide ?: return
-        play(PlayRequest(next.album, next.sides, next.sideIndex))
+        val finished = (runner.state.value as? SessionState.SideFinished)?.selection ?: return
+        scope.launch {
+            // Podział na strony mógł się zmienić, odkąd zaczęła się poprzednia.
+            val record = findRecord(finished.album.id)
+            val next = PlayRequest(
+                album = record?.album ?: finished.album,
+                sides = record?.sides ?: finished.sides,
+                sideIndex = finished.sideIndex + 1,
+            )
+            if (next.sideIndex in next.sides.indices) play(next)
+        }
     }
 
     private companion object {

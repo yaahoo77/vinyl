@@ -108,7 +108,7 @@ abstract class Screenshots(private val size: String) {
 
     @Composable
     private fun Search(ui: SearchUi, player: PlayerUi? = null) = WithBars(Tab.ADD, player) { modifier ->
-        SearchScreen(ui, onQuery = {}, onSearch = {}, onPick = {}, onLogin = {}, modifier = modifier)
+        SearchScreen(ui, LoginUi(false), onQuery = {}, onSearch = {}, onPick = {}, onLogin = {}, modifier = modifier)
     }
 
     @Composable
@@ -118,13 +118,14 @@ abstract class Screenshots(private val size: String) {
 
     @Composable
     private fun Sides(ui: SidesUi) {
-        SidesScreen(ui, onBack = {}, onAssign = { _, _ -> }, onSave = {}, onRetry = {}, onLogin = {})
+        SidesScreen(ui, LoginUi(false), onBack = {}, onAssign = { _, _ -> }, onSave = {}, onRetry = {}, onLogin = {})
     }
 
     @Composable
     private fun Player(ui: PlayerUi) {
         PlayerScreen(
             ui,
+            LoginUi(false),
             onClose = {},
             onPause = {},
             onResume = {},
@@ -156,7 +157,7 @@ abstract class Screenshots(private val size: String) {
         shoot("start_ladowanie") { Start(null) }
         shoot("start_niezalogowany") { Start(loggedOut) }
         shoot("start_konczenie-logowania") { Start(loggedOut.copy(login = LoginUi(false, isFinishing = true))) }
-        shoot("start_odmowa") { Start(loggedOut.copy(login = LoginUi(false, problem = Problem.LOGIN_DENIED))) }
+        shoot("start_odmowa") { Start(loggedOut.copy(login = LoginUi(false, problem = Problem.LoginDenied))) }
         shoot("start_pusta-kolekcja") { Start(loggedOut.copy(login = LoginUi(isLoggedIn = true))) }
         shoot("start_kolekcja") { Start(full) }
         shoot("start_gra") { Start(full, Mocks.player) }
@@ -185,14 +186,14 @@ abstract class Screenshots(private val size: String) {
         shoot("dodaj_ladowanie") { Search(SearchUi("semafor", SearchState.Loading)) }
         shoot("dodaj_wyniki") { Search(SearchUi("semafor", Mocks.searchResults), Mocks.player) }
         shoot("dodaj_brak-wynikow") { Search(SearchUi("sefamor", SearchState.Results(emptyList(), emptySet()))) }
-        shoot("dodaj_brak-sieci") { Search(SearchUi("semafor", SearchState.Failed(Problem.NO_NETWORK))) }
-        shoot("dodaj_niezalogowany") { Search(SearchUi("semafor", SearchState.Failed(Problem.LOGIN_REQUIRED))) }
+        shoot("dodaj_brak-sieci") { Search(SearchUi("semafor", SearchState.Failed(Problem.NoNetwork))) }
+        shoot("dodaj_niezalogowany") { Search(SearchUi("semafor", SearchState.Failed(Problem.LoginRequired))) }
     }
 
     @Test
     fun albumScreen() {
-        val long = AlbumUi(Mocks.longAlbum, Mocks.longSidePlan.sides, playCount = 22, playing = null)
-        shoot("plyta_gra") { Album(Mocks.albumUi.copy(playing = PlayingTrack(sideIndex = 0, trackIndex = 1, isPlaying = true))) }
+        val long = AlbumUi(Mocks.longAlbum, Mocks.longSidePlan.sides, playCount = 22, playingUri = null)
+        shoot("plyta_gra") { Album(Mocks.albumUi.copy(playingUri = Mocks.albumUi.sides[0].tracks[1].uri)) }
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Usuń z kolekcji"))
         save("plyta_dol")
         shoot("plyta_dlugie-tytuly") { Album(long) }
@@ -215,7 +216,7 @@ abstract class Screenshots(private val size: String) {
         shoot("strony_zapisywanie") { Sides(ready.copy(isSaving = true)) }
         shoot("strony_dluga-strona") { Sides(SidesUi.Ready(Mocks.longAlbum, Mocks.longSidePlan, isNew = false)) }
         shoot("strony_ladowanie") { Sides(SidesUi.Loading) }
-        shoot("strony_brak-sieci") { Sides(SidesUi.Failed(Problem.NO_NETWORK)) }
+        shoot("strony_brak-sieci") { Sides(SidesUi.Failed(Problem.NoNetwork)) }
     }
 
     @Test
@@ -228,7 +229,7 @@ abstract class Screenshots(private val size: String) {
             coverUrl = Mocks.longAlbum.coverUrl,
         )
         shoot("odtwarzacz_gra") { Player(playing) }
-        shoot("odtwarzacz_gra-brak-sieci") { Player(playing.copy(problem = Problem.NO_NETWORK)) }
+        shoot("odtwarzacz_gra-brak-sieci") { Player(playing.copy(problem = Problem.NoNetwork)) }
         shoot("odtwarzacz_pauza") { Player(playing.copy(status = PlayerStatus.PAUSED)) }
         shoot("odtwarzacz_otwieranie-spotify") { Player(playing.copy(status = PlayerStatus.OPENING_SPOTIFY)) }
         shoot("odtwarzacz_koniec-strony") {
@@ -236,10 +237,10 @@ abstract class Screenshots(private val size: String) {
         }
         shoot("odtwarzacz_zatrzymano") { Player(playing.copy(status = PlayerStatus.STOPPED_IN_SPOTIFY)) }
         shoot("odtwarzacz_bez-premium") {
-            Player(playing.copy(status = PlayerStatus.FAILED, problem = Problem.PREMIUM_REQUIRED))
+            Player(playing.copy(status = PlayerStatus.FAILED, problem = Problem.PremiumRequired))
         }
         shoot("odtwarzacz_niezalogowany") {
-            Player(playing.copy(status = PlayerStatus.FAILED, problem = Problem.LOGIN_REQUIRED))
+            Player(playing.copy(status = PlayerStatus.FAILED, problem = Problem.LoginRequired))
         }
         shoot("odtwarzacz_dlugie-tytuly") { Player(long) }
         shoot("odtwarzacz_duza-czcionka") { WithLargeFont { Player(long) } }
@@ -249,7 +250,7 @@ abstract class Screenshots(private val size: String) {
     fun miniPlayer() {
         val ui = StartUi(LoginUi(isLoggedIn = true), recent = emptyList(), albums = Mocks.albums)
         val player = Mocks.player
-        shoot("mini_brak-sieci") { Start(ui, player.copy(problem = Problem.NO_NETWORK)) }
+        shoot("mini_brak-sieci") { Start(ui, player.copy(problem = Problem.NoNetwork)) }
         shoot("mini_koniec-strony") { Start(ui, player.copy(status = PlayerStatus.SIDE_FINISHED, nextSide = 'B')) }
         shoot("mini_otwieranie-spotify") { Start(ui, player.copy(status = PlayerStatus.OPENING_SPOTIFY)) }
     }
@@ -266,7 +267,7 @@ abstract class Screenshots(private val size: String) {
             Settings(ui.copy(otherDevices = emptyList(), isLoadingDevices = true))
         }
         shoot("ustawienia_brak-sieci") {
-            Settings(ui.copy(otherDevices = emptyList(), devicesProblem = Problem.NO_NETWORK))
+            Settings(ui.copy(otherDevices = emptyList(), devicesProblem = Problem.NoNetwork))
         }
     }
 }

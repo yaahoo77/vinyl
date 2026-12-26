@@ -70,7 +70,7 @@ fun AlbumScreen(
                     itemsIndexed(side.tracks) { trackIndex, track ->
                         TrackRow(
                             track = track,
-                            isPlaying = ui.playing == PlayingTrack(sideIndex, trackIndex, isPlaying = true),
+                            isPlaying = track.uri == ui.playingUri,
                             onClick = { onPlay(sideIndex, trackIndex) },
                         )
                     }
