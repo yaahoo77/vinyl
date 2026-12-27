@@ -108,6 +108,13 @@ Znane ograniczenia: gdy Spotify jest głośniejsze od płyty, zatrzymanie widać
 - Echo Spotify wygląda dla indeksu jak ta sama płyta. Rozstrzyga to `Follower`.
 - Skrypty pomiarowe: `tools/audio/` (ścieżki w nich wskazują na stare środowisko).
 
+### Budzenie Spotify na telefonie
+
+- Pierwszy test na telefonie (27.12.2026): Spotify nie dawało się uruchomić zaraz po „Słuchaj”. Web API widzi telefon tylko wtedy, gdy Spotify jest na ekranie albo gra.
+- Od 3.2 budzi je `AppRemote` (biblioteka App Remote 0.8.0, `app/libs`, z github.com/spotify/android-sdk). Granie dalej idzie przez Web API. Gdy budzenie zawiedzie, zostaje stare otwieranie na ekranie, a powód widać w Ustawieniach.
+- Wymaga wpisania w panelu Spotify pakietu `pl.winyl` i SHA-1 klucza: `F7:13:AA:D7:8C:D1:E8:48:46:B5:0F:E1:FF:64:D6:9D:89:14:35:C8`.
+- Niesprawdzone: czy budzenie działa przy zgaszonym ekranie (Spotify zaleca łączenie się z widocznej aplikacji).
+
 ## Co dalej
 
 Poprawki po próbach użytkownika z gramofonem (lista w README). Nowych funkcji nie dodawać. Do dostrojenia na prawdziwym dźwięku:

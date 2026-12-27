@@ -36,6 +36,7 @@ import pl.winyl.data.Library
 import pl.winyl.data.PrefsVolumeMemory
 import pl.winyl.data.Settings
 import pl.winyl.data.WinylDb
+import pl.winyl.playback.FakeLocalSpotify
 import pl.winyl.playback.FakePlayer
 import pl.winyl.playback.PlayRequest
 import pl.winyl.playback.Playback
@@ -79,7 +80,7 @@ class ListenerTest {
                 onSideListened = { _, _ -> },
             ),
             player = player,
-            finder = DeviceFinder(player, { listOf("Mój telefon") }) { true },
+            finder = DeviceFinder(player, { listOf("Mój telefon") }, FakeLocalSpotify()) { true },
             settings = Settings(context.getSharedPreferences("settings", Context.MODE_PRIVATE)),
             nowMs = { scope.currentTime },
             findRecord = { null },

@@ -146,6 +146,7 @@ internal object Mocks {
         otherDevices = listOf(DeviceItem("salon", "Głośnik w salonie"), DeviceItem("biurko", "Komputer przy biurku")),
         isLoadingDevices = false,
         devicesProblem = null,
+        wakeProblem = null,
         volumePercent = 30,
         backup = BackupUi.Idle,
     )

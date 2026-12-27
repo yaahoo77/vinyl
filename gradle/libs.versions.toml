@@ -10,6 +10,7 @@ activity = "1.12.0"
 browser = "1.9.0"
 coil = "3.3.0"
 coreKtx = "1.17.0"
+gson = "2.13.1"
 lifecycle = "2.10.0"
 navigation = "2.9.6"
 room = "2.8.4"
@@ -41,6 +42,7 @@ androidx-test-core = { module = "androidx.test:core", version.ref = "testCore" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "testJunit" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

@@ -19,7 +19,8 @@ Client ID w tym projekcie jest już wpisany (`gradle.properties`). Ten krok jest
 3. W **Redirect URI** wpisz dokładnie `winyl-spotify://callback`.
 4. Zaakceptuj warunki i kliknij **Save**.
 5. Skopiuj **Client ID** do `gradle.properties`, do linii `spotifyClientId=`. Client Secret nie jest potrzebny, nie wpisuj go nigdzie.
-6. Jeśli chcesz używać innego konta niż to, na którym założyłeś aplikację, dodaj je w **User Management**.
+6. W ustawieniach aplikacji dodaj pakiet Androida: nazwa `pl.winyl`, odcisk SHA-1 klucza, którym podpisany jest APK. Bez tego Winyl nie obudzi Spotify w tle i będzie otwierać je na ekranie.
+7. Jeśli chcesz używać innego konta niż to, na którym założyłeś aplikację, dodaj je w **User Management**.
 
 ## 2. Budowanie APK
 
@@ -51,7 +52,7 @@ APK jest podpisany kluczem z pliku `C:\Users\<nazwa>\.android\debug.keystore`. Z
 3. Na ekranie płyty puść stronę w chwili, gdy opuszczasz igłę. Żeby zacząć w środku strony, dotknij utworu.
 4. Przy pierwszym graniu Android zapyta o powiadomienia. Bez zgody aplikacja działa, ale nie zobaczysz powiadomienia z przyciskiem Stop.
 
-Jeśli Spotify nie działa na telefonie, aplikacja je otworzy. Wróć wtedy do Winyla.
+Spotify na telefonie budzi się w tle samo. Za pierwszym razem zapyta o zgodę. Jeśli to się nie uda, Winyl otworzy je na ekranie, a powód pokaże w Ustawieniach pod listą urządzeń.
 
 ## 5. Nauka i rozpoznawanie
 

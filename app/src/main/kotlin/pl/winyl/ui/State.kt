@@ -260,6 +260,8 @@ data class SettingsUi(
     val otherDevices: List<DeviceItem>,
     val isLoadingDevices: Boolean,
     val devicesProblem: Problem?,
+    /** Dlaczego Spotify na tym telefonie nie dało się obudzić w tle. */
+    val wakeProblem: String?,
     val volumePercent: Int,
     val backup: BackupUi,
 )

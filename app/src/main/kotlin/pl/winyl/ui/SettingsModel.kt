@@ -30,10 +30,10 @@ class SettingsModel(private val graph: Graph) : ViewModel() {
         graph.login.state,
         graph.settings.device,
         graph.settings.volumePercent,
-        devices,
+        combine(devices, graph.localSpotify.problem, ::Pair),
         graph.backup.state,
-    ) { login, device, volume, devices, backup ->
-        SettingsUi(login, device, devices.others, devices.isLoading, devices.problem, volume, backup)
+    ) { login, device, volume, (devices, wakeProblem), backup ->
+        SettingsUi(login, device, devices.others, devices.isLoading, devices.problem, wakeProblem, volume, backup)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {

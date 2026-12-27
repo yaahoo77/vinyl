@@ -65,7 +65,7 @@ class Listener(
         mutableFollowing.value = null
         useMicrophone({ mutableListening.value = it?.let(ListenUi::Failed) ?: ListenUi.Preparing }) {
             playback.silence()
-            playback.findDevice()?.let {
+            playback.prepareDevice()?.let {
                 mutableListening.value = ListenUi.SpotifyFailed(it)
                 return@useMicrophone
             }

@@ -135,16 +135,15 @@ class Playback(
      * można wyłącznie z widocznego ekranu.
      */
     fun play(request: PlayRequest) {
-        play(request, reopenSpotify = false)
-    }
-
-    private fun play(request: PlayRequest, reopenSpotify: Boolean) {
         preparing?.cancel()
+        // Telefon był na liście, a mimo to Spotify nie ruszyło.
+        val reopenSpotify = (runner.state.value as? SessionState.Ended)?.reason == EndReason.NotStarted
         preparation.value = PlaybackState.Preparing(request)
         startService()
         preparing = scope.launch {
             val problem = try {
-                val device = finder.find(settings.device.value, reopenSpotify) {
+                val trackUri = request.sides[request.sideIndex].tracks[request.trackIndex].uri
+                val device = finder.find(settings.device.value, trackUri, reopenSpotify) {
                     preparation.value = PlaybackState.Preparing(request, isOpeningSpotify = true)
                 }
                 val selection = Selection(request.album, request.sides, request.sideIndex, device.id)
@@ -206,11 +205,11 @@ class Playback(
     }
 
     /**
-     * Szuka urządzenia zawczasu i w razie potrzeby otwiera Spotify, póki ekran jest widoczny: z tła Android na to
-     * nie pozwoli. Null, gdy jest na czym grać.
+     * Budzi Spotify zawczasu, a w razie potrzeby otwiera, póki ekran jest widoczny: z tła Android na to nie pozwoli.
+     * Null, gdy będzie na czym grać.
      */
-    suspend fun findDevice(): Problem? = try {
-        finder.find(settings.device.value) {}
+    suspend fun prepareDevice(): Problem? = try {
+        finder.prepare(settings.device.value)
         null
     } catch (e: SpotifyException) {
         e.toProblem()
@@ -228,13 +227,12 @@ class Playback(
                 val now = nowMs()
                 val position = state.lastActive?.takeIf { it.offsetAt(now) < selection.side.durationMs }?.positionAt(now)
                 play(
-                    request = if (position == null) request
+                    if (position == null) request
                     else request.copy(
                         trackIndex = position.trackIndex,
                         positionMs = position.positionMs,
                         movingSinceMs = now,
                     ),
-                    reopenSpotify = (state.session as? SessionState.Ended)?.reason == EndReason.NotStarted,
                 )
             }
             else -> Unit

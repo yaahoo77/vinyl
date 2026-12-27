@@ -12,6 +12,8 @@ import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,6 +29,7 @@ import pl.winyl.listening.Listener
 import pl.winyl.listening.microphone
 import pl.winyl.playback.Playback
 import pl.winyl.spotify.DeviceFinder
+import pl.winyl.spotify.AppRemote
 import pl.winyl.spotify.EncryptedTokenStore
 import pl.winyl.spotify.Login
 
@@ -53,7 +56,8 @@ class Graph(private val app: Application) {
     val settings = Settings(prefs("settings"))
     val library = Library(Room.databaseBuilder(app, WinylDb::class.java, "winyl.db").build())
     val backup = Backup(scope, library, app.contentResolver)
-    val finder = DeviceFinder(spotify, ::phoneNames, ::openSpotify)
+    val localSpotify = AppRemote(app, BuildConfig.SPOTIFY_CLIENT_ID)
+    val finder = DeviceFinder(spotify, ::phoneNames, localSpotify, ::openSpotify)
     val playback = Playback(
         scope = scope,
         runner = SessionRunner(
@@ -83,6 +87,13 @@ class Graph(private val app: Application) {
         startService = { SessionService.start(app) },
         nowMs = SystemClock::elapsedRealtime,
     )
+
+    init {
+        scope.launch {
+            combine(playback.isBusy, listener.isMicOn) { isBusy, isMicOn -> isBusy || isMicOn }
+                .distinctUntilChanged().collect { isInUse -> if (!isInUse) localSpotify.release() }
+        }
+    }
 
     /** Bez tokenów nie da się już zatrzymać muzyki ani oddać głośności, więc kasujemy je dopiero po sprzątaniu. */
     fun logout() {

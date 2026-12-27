@@ -144,6 +144,8 @@ private fun Devices(ui: SettingsUi, onDevice: (DeviceItem?) -> Unit, onRefresh: 
         }
         val hint = when {
             ui.devicesProblem != null -> problemText(ui.devicesProblem)
+            selected == null && ui.wakeProblem != null ->
+                "Nie mogę obudzić Spotify w tle (${ui.wakeProblem}), więc otwieram je na ekranie."
             isListKnown && ui.otherDevices.isEmpty() -> "Inne urządzenia pojawią się, gdy włączysz na nich Spotify."
             else -> null
         }

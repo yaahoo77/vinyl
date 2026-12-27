@@ -16,8 +16,8 @@ android {
         applicationId = "pl.winyl"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "3.1"
+        versionCode = 5
+        versionName = "3.2"
         val clientId = providers.gradleProperty("spotifyClientId").get()
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$clientId\"")
     }
@@ -76,6 +76,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    // Biblioteka Spotify App Remote nie jest w Maven. Pochodzi z github.com/spotify/android-sdk i wymaga Gson.
+    implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    implementation(libs.gson)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
