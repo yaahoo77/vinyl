@@ -177,7 +177,7 @@ class ArchiveTest {
         assertDamaged("dwie litery", forged(""""side":"D"""", """"side":"DD""""))
         assertDamaged("za mało początków", forged("[7000,207000]", "[7000]"))
         assertDamaged("początki nie po kolei", forged("[7000,207000]", "[7000,6999]"))
-        assertDamaged("początek ujemny", forged("[7000,207000]", "[-1,207000]"))
+        assertDamaged("początek długo przed stroną", forged("[7000,207000]", "[-99999999999,207000]"))
         assertDamaged("początek poza stroną", forged("[7000,207000]", "[7000,99999999999]"))
         assertDamaged("przerwa bez końca", forged("[0,7000,200000,203000]", "[0,7000,200000]"))
         assertDamaged("przerwa na odwrót", forged("[0,7000,200000,203000]", "[7000,0,200000,203000]"))

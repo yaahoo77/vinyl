@@ -161,6 +161,15 @@ class SideLearnerTest {
     }
 
     @Test
+    fun `nauka zaczeta 20 s po poczatku strony nie przesuwa Spotify`() {
+        val durations = listOf(200_000L, 180_000L)
+        val starts = listOf(-20_000L, 180_000L)
+        assertEquals(TrackPosition(0, 20_000), placeOnSide(0, starts, durations))
+        assertEquals(TrackPosition(1, 5_000), placeOnSide(185_000, starts, durations))
+        assertEquals(-10_000L, lessonPlace(TrackPosition(0, 10_000), starts, durations))
+    }
+
+    @Test
     fun `miejsce ze Spotify wraca do tego samego miejsca z nauki`() {
         val lessons = listOf(
             listOf(10_000L, 210_000L, 400_000L) to listOf(200_000L, 190_000L, 100_000L),

@@ -62,6 +62,8 @@ class TextsTest {
         assertEquals("3:05", timeText(185_000))
         assertEquals("59:59", timeText(3_599_000))
         assertEquals("1:02:05", timeText(3_725_000))
+        assertEquals("0:00", timeText(-999))
+        assertEquals("-0:20", timeText(-20_000))
     }
 
     @Test

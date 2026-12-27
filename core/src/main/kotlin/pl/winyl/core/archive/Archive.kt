@@ -222,7 +222,7 @@ private fun ArchivedRecord.requireConsistent() {
     for (archived in learned) {
         val side = requireNotNull(sides.find { it.letter == archived.letter }) { "Nauczona strona, której nie ma" }
         with(archived.side) {
-            require(trackStartsMs.size == side.tracks.size && trackStartsMs.isOrderedTime()) { "Złe początki utworów" }
+            require(trackStartsMs.size == side.tracks.size && trackStartsMs.isOrderedTime(fromMs = -MAX_TIME_MS)) { "Złe początki utworów" }
             val gapEdges = gaps.flatMap { listOf(it.startMs, it.endMs) }
             require(gaps.size <= MAX_GAPS && gapEdges.isOrderedTime()) { "Złe przerwy" }
             require(fingerprint.hashes.size <= MAX_SIDE_PRINT_BYTES / PAIR_BYTES) { "Za duży odcisk" }
@@ -231,7 +231,8 @@ private fun ArchivedRecord.requireConsistent() {
     }
 }
 
-private fun List<Long>.isOrderedTime() = all { it in 0..MAX_TIME_MS } && zipWithNext().all { (a, b) -> a <= b }
+/** Początki utworów bywają ujemne: nauka mogła zacząć się w środku pierwszego. */
+private fun List<Long>.isOrderedTime(fromMs: Long = 0) = all { it in fromMs..MAX_TIME_MS } && zipWithNext().all { (a, b) -> a <= b }
 
 /** Rozpoznawanie przechodzi hashe po kolei i zajmuje pamięć proporcjonalną do największej ramki. */
 private fun Fingerprint.isUsable() = (1 until hashes.size).all { hashes[it - 1] <= hashes[it] } &&

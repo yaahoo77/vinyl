@@ -66,7 +66,8 @@ internal fun boundariesUi(title: String, side: Side, starts: List<Long>) = Bound
     side = side.letter,
     tracks = side.tracks.mapIndexed { index, track ->
         val start = starts[index]
-        val min = if (index == 0) 0 else starts[index - 1] + MIN_TRACK_MS
+        // Nauka mogła zacząć się w środku pierwszego utworu.
+        val min = if (index == 0) -track.durationMs else starts[index - 1] + MIN_TRACK_MS
         val max = starts.getOrNull(index + 1)?.minus(MIN_TRACK_MS) ?: (start + LAST_TRACK_ROOM_MS)
         // Wyliczone początki mogą leżeć bliżej siebie niż MIN_TRACK_MS; wtedy zostają, gdzie są.
         BoundaryItem(track.title, start, minOf(min, start), maxOf(max, start))

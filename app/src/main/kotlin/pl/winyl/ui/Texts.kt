@@ -85,6 +85,7 @@ private fun counted(count: Int, one: String, few: String, many: String): String 
 
 /** 3:05 albo 1:02:05. */
 internal fun timeText(ms: Long): String {
+    if (ms <= -1000) return "-" + timeText(-ms)
     val seconds = ms / 1000
     val hours = seconds / 3600
     val minutes = seconds / 60 % 60

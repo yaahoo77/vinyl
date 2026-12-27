@@ -60,6 +60,8 @@ Jeśli Spotify nie działa na telefonie, aplikacja je otworzy. Wróć wtedy do W
 3. Od teraz na ekranie Start jest przycisk **Słuchaj**. Dotknij go i opuść igłę w dowolnym miejscu nauczonej strony. Po 10-15 sekundach muzyki Spotify włączy się w tym samym miejscu.
 4. Jeśli Spotify zaczyna w złym miejscu jednego z utworów, na ekranie płyty wybierz **Popraw początki**.
 
+Najlepiej dotknąć **Zacznij** przed opuszczeniem igły. Gdy nauka zacznie się później, aplikacja sama policzy z przerw między utworami, ile muzyki przegapiła, ale samego początku strony nie będzie znać. Przy stronie z jednym utworem nie da się tego policzyć.
+
 Strony można uczyć w dowolnej kolejności i powtarzać. Płyta bez nauki działa tak jak dotąd, z ręcznym wyborem.
 
 ## 6. Słuchanie

@@ -103,6 +103,7 @@ Znane ograniczenia: gdy Spotify jest głośniejsze od płyty, zatrzymanie widać
 - Gdy 10 s nic nie daje, ponowić z 15 s.
 - Gdy `Match.alternativePositionMs != null`, strona jest pewna, a pozycja nie. Nie ustawiać Spotify, wziąć następną próbkę.
 - Odcisk zajmuje ok. 574 KB na stronę 25 min. Dopasowanie 15 s: ok. 75 ms na JVM, na telefonie nie mierzone.
+- Spóźniony początek nauki: `trackStarts` wykrywa go po zgodności pozostałych przerw i daje ujemny start pierwszego utworu. Do ok. 5 s spóźnienia zostaje błąd tej wielkości, ale tylko w pierwszym utworze.
 - Granice utworów bez wykrytych przerw: typowo do 3,2 s błędu, w najgorszych przypadkach do 15 s. Potrzebna ręczna poprawka w UI.
 - Echo Spotify wygląda dla indeksu jak ta sama płyta. Rozstrzyga to `Follower`.
 - Skrypty pomiarowe: `tools/audio/` (ścieżki w nich wskazują na stare środowisko).

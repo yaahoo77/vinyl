@@ -41,6 +41,25 @@ class TrackBoundariesTest {
     }
 
     @Test
+    fun `igla opuszczona w srodku pierwszego utworu cofa jego start`() {
+        for (missed in listOf(20_000L, 60_000L, 180_000L)) {
+            val (starts, gaps) = side(1.0)
+            val late = gaps.drop(1).map { Gap(it.startMs - missed, it.endMs - missed) }
+            assertStarts(starts.map { it - missed }, trackStarts(durations, late), 0.0)
+            // Mikrofon włączony 4 s przed opuszczeniem igły.
+            val withSilence = listOf(Gap(0, 4_000)) + late.map { Gap(it.startMs + 4_000, it.endMs + 4_000) }
+            assertStarts(starts.map { it - missed + 4_000 }, trackStarts(durations, withSilence), 0.0)
+        }
+    }
+
+    @Test
+    fun `krotszy pierwszy utwor na plycie nie psuje nastepnych`() {
+        val (starts, gaps) = side(1.0)
+        val shorter = gaps.take(1) + gaps.drop(1).map { Gap(it.startMs - 3_000, it.endMs - 3_000) }
+        assertStarts(listOf(6_000L) + starts.drop(1).map { it - 3_000 }, trackStarts(durations, shorter), 0.0)
+    }
+
+    @Test
     fun `bez przerw zostaja same dlugosci`() {
         assertEquals(listOf(0L, 200_000L, 385_000L, 625_000L), trackStarts(durations, emptyList()))
     }

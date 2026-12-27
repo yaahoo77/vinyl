@@ -34,7 +34,8 @@ class LearnModelTest {
     @Test
     fun `początek utworu nie może minąć sąsiednich`() {
         val items = boundariesUi("Płyta", plan.sides[2], listOf(4_000, 90_000)).tracks
-        assertEquals(0L..89_000L, items[0].minMs..items[0].maxMs)
+        val firstMs = plan.sides[2].tracks[0].durationMs
+        assertEquals(-firstMs..89_000L, items[0].minMs..items[0].maxMs)
         assertEquals(5_000L..150_000L, items[1].minMs..items[1].maxMs)
     }
 }

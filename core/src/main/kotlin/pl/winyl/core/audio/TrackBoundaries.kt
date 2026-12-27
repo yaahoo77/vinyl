@@ -8,6 +8,7 @@ import kotlin.math.min
  *
  * Szuka takiego przypisania przerw do granic, które najlepiej zgadza się z długościami utworów przy jednej wspólnej
  * prędkości strony. Przerwa w środku utworu zostaje bez granicy, a granica bez przerwy jest wyliczana z długości.
+ * Gdy nauka zaczęła się w środku utworu, jego start jest ujemny.
  */
 fun trackStarts(durationsMs: List<Long>, gaps: List<Gap>): List<Long> {
     require(durationsMs.isNotEmpty() && durationsMs.all { it > 0 })
@@ -47,14 +48,21 @@ private const val MAX_UNUSED_GAP_COST = 8.0
 private const val LEAD_IN_SPREAD = 20.0
 private const val MAX_LEAD_IN_COST = 8.0
 private const val NO_LEAD_IN_COST = 3.0
+// Igła opuszczona dalej niż na początku strony. Zgodność pozostałych przerw musi to wyraźnie potwierdzić.
+private const val LATE_START_COST = 2.0
+private const val MAX_LATE_START_COST = 8.0
+// Nauka i tak wymaga wysłuchania 80% strony.
+private const val MAX_LATE_PART = 0.25
 
 private fun square(x: Double) = x * x
 
 private fun alignAt(stretch: Double, expected: List<Double>, gaps: List<Gap>, startsWithMusic: Boolean): Alignment {
     val end = expected.lastIndex
-    val unused = gaps.runningFold(0.0) { sum, gap ->
+    // Pierwsza jest cisza przed muzyką. Jeśli nauka zaczęła się w środku utworu, nie oznacza żadnej granicy.
+    val musicFrom = gaps.first().endMs / 1000.0
+    val unused = gaps.drop(1).runningFold(0.0) { sum, gap ->
         sum + ((gap.endMs - gap.startMs) / 1000.0 - FREE_GAP_SECONDS).coerceIn(0.0, MAX_UNUSED_GAP_COST)
-    }
+    }.let { listOf(0.0) + it }
     val placed = ArrayList<Anchor>()
     for ((j, gap) in gaps.withIndex()) {
         val found = ArrayList<Anchor>()
@@ -62,8 +70,16 @@ private fun alignAt(stretch: Double, expected: List<Double>, gaps: List<Gap>, st
         for (k in if (artificial) 0..0 else 0..end) {
             val time = (if (k == end) gap.startMs else gap.endMs) / 1000.0
             val leadIn = time - stretch * expected[k]
-            val leadInCost = if (artificial) NO_LEAD_IN_COST else min(MAX_LEAD_IN_COST, square(leadIn / LEAD_IN_SPREAD))
-            var best = Anchor(k, j, time, leadInCost + square(min(0.0, leadIn) / START_SPREAD) + k * MISSING_GAP_COST + unused[j], null)
+            val leadInCost = if (artificial) NO_LEAD_IN_COST else min(MAX_LEAD_IN_COST, square(max(0.0, leadIn) / LEAD_IN_SPREAD))
+            val missed = musicFrom - leadIn
+            val lateCost = when {
+                missed <= 0 -> 0.0
+                missed > MAX_LATE_PART * expected[end] -> Double.POSITIVE_INFINITY
+                else -> min(MAX_LATE_START_COST, LATE_START_COST + square(missed / START_SPREAD))
+            }
+            // Granic sprzed początku muzyki nie dało się usłyszeć, więc ich brak nic nie znaczy.
+            val missing = (0 until k).count { leadIn + stretch * expected[it] >= musicFrom }
+            var best = Anchor(k, j, time, leadInCost + lateCost + missing * MISSING_GAP_COST + unused[j], null)
             for (p in placed) {
                 if (p.boundary >= k) continue
                 val deviation = time - p.time - stretch * (expected[k] - expected[p.boundary])
@@ -85,7 +101,7 @@ private fun placeStarts(alignment: Alignment, expected: List<Double>): List<Doub
     val before = alignment.anchors.lastOrNull { it.boundary <= k }
     val after = alignment.anchors.firstOrNull { it.boundary >= k }
     when {
-        before == null -> max(0.0, after!!.time - alignment.stretch * (expected[after.boundary] - at))
+        before == null -> after!!.time - alignment.stretch * (expected[after.boundary] - at)
         after == null -> before.time + alignment.stretch * (at - expected[before.boundary])
         before === after -> before.time
         else -> {
