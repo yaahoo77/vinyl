@@ -2,7 +2,6 @@ package pl.winyl
 
 import android.Manifest
 import android.app.Application
-import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.core.session.SessionRunner
 import pl.winyl.core.spotify.SpotifyApi
 import pl.winyl.core.spotify.SpotifyAuth
+import pl.winyl.data.Backup
 import pl.winyl.data.Library
 import pl.winyl.data.PrefsVolumeMemory
 import pl.winyl.data.Settings
@@ -51,8 +51,8 @@ class Graph(private val app: Application) {
     val spotify = SpotifyApi(auth)
     val login = Login(auth, prefs("login"), scope, tokens.isLoggedIn)
     val settings = Settings(prefs("settings"))
-    val resolver: ContentResolver = app.contentResolver
     val library = Library(Room.databaseBuilder(app, WinylDb::class.java, "winyl.db").build())
+    val backup = Backup(scope, library, app.contentResolver)
     val finder = DeviceFinder(spotify, ::phoneNames, ::openSpotify)
     val playback = Playback(
         scope = scope,
@@ -63,6 +63,7 @@ class Graph(private val app: Application) {
             nowMs = SystemClock::elapsedRealtime,
             onSideListened = library::addPlay,
         ),
+        player = spotify,
         finder = finder,
         settings = settings,
         nowMs = SystemClock::elapsedRealtime,

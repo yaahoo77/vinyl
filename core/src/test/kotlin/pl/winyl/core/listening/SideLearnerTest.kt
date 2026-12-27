@@ -112,6 +112,13 @@ class SideLearnerTest {
     }
 
     @Test
+    fun `rozmowa przed opuszczeniem igly nie przerywa nauki`() {
+        val talk = vinyl.music.cut(40.0, 12.0)
+        val lesson = learn(surface(5.0, 8) + talk + surface(80.0, 7) + played + runOut(20.0))
+        assertStarts(5.0 + 12 + 80, lesson.side)
+    }
+
+    @Test
     fun `reczny koniec uczy strony po 80 procentach`() {
         val audio = needleDrop(LEAD_IN) + played
         fun finishedAfter(seconds: Double) =

@@ -16,8 +16,8 @@ android {
         applicationId = "pl.winyl"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0-etap1"
+        versionCode = 2
+        versionName = "2.0-etap2"
         val clientId = providers.gradleProperty("spotifyClientId").get()
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$clientId\"")
     }

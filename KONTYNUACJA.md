@@ -4,9 +4,9 @@ Plik dla Claude w nowej rozmowie. Wymagania użytkownika: `docs/opis.txt` (obowi
 
 ## Stan
 
-**Etap 1 zbudowany, czeka na sprawdzenie przez użytkownika na telefonie.** Etapu 2 nie zaczynać, dopóki użytkownik nie potwierdzi, że etap 1 działa.
+**Etap 1 działa u użytkownika na telefonie** (potwierdził ogólnie, bez listy z README). **Etap 2 napisany**, po code review; stan budowania jest w historii gita. Etapu 3 nie zaczynać, dopóki użytkownik nie sprawdzi etapu 2 z gramofonem.
 
-Sprawdzone: testy na JVM i w Robolectric, budowanie APK, zrzuty ekranów. **Nie sprawdzone: prawdziwy telefon, prawdziwe Spotify, Android Keystore, usługa w tle przy zgaszonym ekranie.**
+Testy idą na JVM i w Robolectric, na sztucznym dźwięku. **Nie sprawdzone: mikrofon i rozpoznawanie na prawdziwym telefonie i prawdziwych płytach.**
 
 ## Jak budować
 
@@ -14,10 +14,12 @@ Sieć Claude nie ma dostępu do `dl.google.com` ani Maven: użytkownik jest w or
 
 1. Android Studio jest zainstalowane, projekt otwarty, Gradle działa na Javie 21 (wbudowana 25 jest za nowa dla Gradle 8.14).
 2. Pliki trafiają do folderu `winyl` przez most. Paczka nie może mieć praw tylko do odczytu, bo Windows je zachowa.
-3. Claude ma w Android Studio dostęp tylko do klikania. Konfiguracja **Testy i APK** (trójkąt u góry) uruchamia wszystko. Przed kliknięciem w pozycję menu trzeba na nią najechać.
+3. **Nie ruszać myszki użytkownika.** Ustalone: Claude pisze, co kliknąć, a klika on. To zawsze zielony trójkąt przy konfiguracji **Testy i APK**.
 4. Wyniki czytać z plików, bez ekranu: `*/build/test-results`, `build/screenshots`, `app/build/outputs/apk/release`.
 
 Bez Gradle: `tools/coretest.sh all` w chmurze kompiluje i testuje sam `core`.
+
+Repozytorium: `yaahoo77/vinyl` na GitHubie, prywatne. Wysyła Claude; folder na komputerze użytkownika nie jest z nim połączony.
 
 ## Ustalone z użytkownikiem
 
@@ -31,10 +33,12 @@ Bez Gradle: `tools/coretest.sh all` w chmurze kompiluje i testuje sam `core`.
 
 | Miejsce | Zawartość |
 |---|---|
-| `core` (czysty Kotlin) | `core`: modele i kontrakty; `core.spotify`: logowanie PKCE i Web API; `core.session`: podział na strony i sesja; `core.audio`: odciski i cisza (etap 2, wyprzedzająco) |
-| `app/data` | Room (`albums`, `tracks` z literą strony, `plays`; schemat w `app/schemas`), ustawienia, pamięć głośności |
+| `core` (czysty Kotlin) | `core`: modele i kontrakty; `core.spotify`: logowanie PKCE i Web API; `core.session`: podział na strony i sesja; `core.audio`: odciski, cisza, granice utworów; `core.listening`: nauka strony i rozpoznawanie; `core.archive`: kopia kolekcji (ZIP) |
+| `app/data` | Room w wersji 2 (`albums`, `tracks` z literą strony, `plays`, `learned_sides`; schematy w `app/schemas`), ustawienia, pamięć głośności, kopia kolekcji |
+| `app/listening` | `Microphone` (AudioRecord bez poprawiania dźwięku), `Listener` (nauka i rozpoznawanie, naraz jedno) |
 | `app/spotify` | `EncryptedTokenStore` (Keystore, AES/GCM), `Login`, `DeviceFinder` (otwiera Spotify, gdy telefonu nie ma na liście) |
-| `app/playback` | `Playback` (jedyne wejście do sterowania), `PlaybackService` (usługa `specialUse`), `PlayerState` (stan dla UI) |
+| `app/playback` | `Playback` (jedyne wejście do sterowania), `PlayerState` (stan dla UI) |
+| `app/SessionService` | jedna usługa na granie i mikrofon (`microphone`, potem `specialUse`), bo z tła nie da się uruchomić drugiej |
 | `app/ui` | `State.kt` to kontrakt ekranów; `*Screen.kt` bez logiki; `*Model.kt` i `Navigation.kt` łączą je z resztą |
 
 ### Sesja
@@ -48,7 +52,18 @@ Bez Gradle: `tools/coretest.sh all` w chmurze kompiluje i testuje sam `core`.
 
 - Suwak głośności działa też w trakcie sesji. Samo puszczenie strony nigdy nie podgłaśnia cichszego urządzenia.
 
+### Nauka i rozpoznawanie
+
+- Przed włączeniem mikrofonu aplikacja zatrzymuje Spotify (także włączone ręcznie) i przy „Słuchaj” szuka urządzenia, póki ekran jest widoczny: z tła Android nie pozwala otworzyć Spotify.
+- Nauka: muzyka to dźwięk od 6 s. Koniec po 15 s ciszy od 80% strony, wcześniej przerwana po 60 s ciszy. Limit 1,1 × strona + 60 s.
+- Rozpoznawanie: próby po 10, 15, 20… 45 s muzyki. Bez muzyki kończy się po 5 min.
+- Odcisk opisuje stronę płyty, a nie podział na utwory: po zmianie podziału początki utworów są liczone od nowa z zapisanych przerw.
+- Start z rozpoznanego miejsca (`movingSinceMs`) dolicza czas, który minął do wysłania Play, i stałą `SPOTIFY_START_DELAY_MS` = 1000 ms. **Trzeba ją zmierzyć na telefonie.**
+- Progi `MIN_SCORE` i `MIN_ADVANTAGE` w `FingerprintIndex` są ustawione na dźwięku syntetycznym. Na prawdziwych płytach zmierzyć ponownie.
+
 Znane ograniczenia:
+- Gdy od opuszczenia igły do muzyki mijają 1-3 s, początek pierwszego utworu wypada o 1,5-3,5 s za wcześnie. Można go poprawić ręcznie.
+- Różnica prędkości między nauką a graniem powyżej ok. 2,7% daje późne rozpoznanie albo żadne.
 - Urządzenie nieaktywne trzeba najpierw obudzić przez Play, więc początek gra z pełną głośnością (w symulacji 1-4 s). Do rozważenia po teście na telefonie: najpierw przenieść odtwarzanie bez grania (Transfer Playback, `play=false`).
 - Pamięć głośności ma jeden wpis: ściszenie drugiego urządzenia nadpisuje nieprzywrócony wpis pierwszego.
 - Muzyka włączona ręcznie w ostatnich ok. 17 s strony dostanie jedną pauzę, bo wygląda jak autoodtwarzanie.
@@ -71,9 +86,8 @@ Znane ograniczenia:
 
 ## Co dalej
 
-1. Poprawki po sprawdzeniu etapu 1 przez użytkownika.
-2. Etap 2: nauka i rozpoznawanie (`core.audio` jest gotowe na dźwięku syntetycznym), stan nauki stron w kolekcji, przycisk „Słuchaj”, eksport i import kolekcji razem z odciskami. Zmiana bazy przez migrację Room.
-3. Etap 3: automatyczna synchronizacja, zmiana stron, „Zsynchronizuj” i „Zła płyta” w odtwarzaczu.
+1. Poprawki po sprawdzeniu etapu 2 przez użytkownika z gramofonem (lista w README).
+2. Etap 3: po rozpoznaniu mikrofon zostaje włączony, próbka co 60-90 s i korekta przy różnicy ponad 10 s, pauza po 20 s ciszy, wykrywanie zmiany strony i płyty, koniec sesji po 15 min ciszy, „Zsynchronizuj” i „Zła płyta” w odtwarzaczu. Echo Spotify nie może podtrzymywać sesji.
 
 ## Ustalenia z dokumentacji (sprawdzone 26.12.2026)
 

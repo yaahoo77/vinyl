@@ -1,8 +1,8 @@
 # Winyl
 
-Aplikacja na Androida do użytku osobistego. Wybierasz płytę, którą kładziesz na gramofonie, a ten sam album gra cicho w Spotify i zatrzymuje się na końcu strony.
+Aplikacja na Androida do użytku osobistego. Rozpoznaje przez mikrofon, która płyta gra na gramofonie, i puszcza ten sam album cicho w Spotify, od tego samego miejsca do końca strony.
 
-Stan: **etap 1**. Działa logowanie, kolekcja, ręczny wybór płyty i sterowanie Spotify. Nauki brzmienia i rozpoznawania przez mikrofon jeszcze nie ma (etapy 2 i 3).
+Stan: **etap 2**. Działa logowanie, kolekcja, ręczny wybór płyty, sterowanie Spotify, nauka stron, rozpoznawanie i kopia kolekcji. Pilnowania synchronizacji w trakcie strony i samodzielnego wykrywania zmiany strony jeszcze nie ma (etap 3).
 
 ## Czego potrzebujesz
 
@@ -53,6 +53,15 @@ APK jest podpisany kluczem z pliku `C:\Users\<nazwa>\.android\debug.keystore`. Z
 
 Jeśli Spotify nie działa na telefonie, aplikacja je otworzy. Wróć wtedy do Winyla.
 
+## 5. Nauka i rozpoznawanie
+
+1. Na ekranie płyty wybierz **Naucz** przy stronie. Połóż telefon blisko głośnika, dotknij **Zacznij** i opuść igłę na początek strony.
+2. Zostaw płytę do końca strony. Ekran można zgasić. Spotify w tym czasie milczy, a nauka kończy się sama po ciszy na końcu płyty. Jeśli rowek końcowy trzeszczy i aplikacja nie zauważy końca, dotknij **Strona się skończyła**.
+3. Od teraz na ekranie Start jest przycisk **Słuchaj**. Dotknij go i opuść igłę w dowolnym miejscu nauczonej strony. Po 10-15 sekundach muzyki Spotify włączy się w tym samym miejscu.
+4. Jeśli Spotify zaczyna w złym miejscu jednego z utworów, na ekranie płyty wybierz **Popraw początki**.
+
+Strony można uczyć w dowolnej kolejności i powtarzać. Płyta bez nauki działa tak jak dotąd, z ręcznym wyborem.
+
 ## Dobrze wiedzieć
 
 - Logowanie wygasa po 180 dniach. Aplikacja poprosi wtedy o ponowne połączenie.
@@ -61,6 +70,9 @@ Jeśli Spotify nie działa na telefonie, aplikacja je otworzy. Wróć wtedy do W
 - Gdy Spotify było zamknięte, pierwsza sekunda lub kilka zagra z dotychczasową głośnością. Spotify pozwala ściszyć się dopiero, gdy już gra.
 - Gdy zatrzymasz lub zmienisz muzykę w samym Spotify, Winyl oddaje sterowanie.
 - Pauza dłuższa niż 15 minut kończy słuchanie.
+- Dźwięk z mikrofonu nie jest nagrywany ani wysyłany. Na telefonie zostaje tylko odcisk strony (ok. 0,6 MB), z którego nie da się odtworzyć muzyki. Systemowa kopia zapasowa Androida może objąć kolekcję razem z odciskami, ale nigdy logowania.
+- Po rozpoznaniu mikrofon się wyłącza.
+- Kopia kolekcji (Ustawienia) zawiera płyty, historię i naukę, a nie zawiera logowania. Przy imporcie płyty z pliku zastępują te same płyty w kolekcji.
 
 ## Do sprawdzenia na telefonie
 
@@ -93,6 +105,16 @@ Tych rzeczy nie da się sprawdzić testami na komputerze.
 - [ ] Tryb samolotowy w trakcie strony: komunikat o braku sieci, a po powrocie sieci dalszy ciąg.
 - [ ] Granie na innym urządzeniu Spotify Connect, wybranym w ustawieniach.
 
-**Z gramofonem**
-- [ ] O ile sekund Spotify spóźnia się lub wyprzedza płytę na początku strony.
+**Nauka i rozpoznawanie** (z gramofonem)
+- [ ] Nauka strony kończy się sama, także przy zgaszonym ekranie.
+- [ ] Które strony kończą się same, a przy których trzeba dotknąć „Strona się skończyła”.
+- [ ] „Słuchaj” na początku, w środku i pod koniec strony: czy płyta i utwór się zgadzają i po ilu sekundach.
+- [ ] To samo z telefonem dalej od głośnika i przy rozmowie w pokoju.
+- [ ] Płyta, której nie ma w kolekcji: aplikacja mówi, że jej nie zna, i nic nie puszcza.
+- [ ] „Słuchaj” i od razu zgaszony ekran: czy Spotify się włączy. Osobno, gdy Spotify było całkiem zamknięte.
+- [ ] Rozmowa telefoniczna w trakcie nauki: aplikacja mówi, że mikrofon jest zajęty.
+- [ ] Eksport kolekcji, usunięcie płyty i import: wraca płyta razem z nauką.
+
+**Synchronizacja** (z gramofonem)
+- [ ] O ile sekund Spotify spóźnia się lub wyprzedza płytę zaraz po rozpoznaniu.
 - [ ] O ile rozjeżdża się do końca strony. To powie, jaka poprawka będzie potrzebna w etapie 3.

@@ -282,9 +282,9 @@ internal fun TimeProgress(positionMs: Long, durationMs: Long, modifier: Modifier
 }
 
 @Composable
-internal fun LoadingIndicator(modifier: Modifier = Modifier, description: String = "Ładowanie") {
+internal fun LoadingIndicator(modifier: Modifier = Modifier) {
     CircularProgressIndicator(
-        modifier = modifier.size(24.dp).semantics { contentDescription = description },
+        modifier = modifier.size(24.dp).semantics { contentDescription = "Ładowanie" },
         color = WinylColors.TextSecondary,
         strokeWidth = 2.dp,
     )

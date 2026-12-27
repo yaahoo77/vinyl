@@ -19,11 +19,10 @@ class LearnModel(private val graph: Graph, private val albumId: String, private 
         record?.let { learnUi(it, letter, learning) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Dopiero po odpowiedzi na pytanie o mikrofon; bez zgody [Graph.listener] pokaże, czego brakuje. */
-    fun start() {
-        val record = record.value ?: return
-        record.sides.find { it.letter == letter }?.let { graph.listener.learn(record.album, it) }
-    }
+    val wish: Wish.Learn?
+        get() = record.value?.let { record ->
+            record.sides.find { it.letter == letter }?.let { Wish.Learn(record.album, it) }
+        }
 
     fun finishSide() = graph.listener.finishSide()
 

@@ -38,11 +38,20 @@ fun LearnScreen(
         val header = @Composable { SideToLearn(ui) }
         when (val state = ui.state) {
             LearnState.Ready -> Ready(ui.expectedMs, onStart, step, header)
+            LearnState.Preparing -> Step(
+                title = "Zatrzymuję Spotify",
+                details = listOf("Nie opuszczaj jeszcze igły."),
+                modifier = step,
+                isWorking = true,
+                header = header,
+            ) {
+                NeutralButton("Przerwij", onCancel, Modifier.fillMaxWidth())
+            }
             LearnState.Waiting -> Step(
                 title = "Opuść igłę na początek strony",
                 details = listOf("Nauka zacznie się sama, gdy zagra muzyka."),
                 modifier = step,
-                isMicOn = true,
+                isWorking = true,
                 header = header,
             ) {
                 NeutralButton("Przerwij", onCancel, Modifier.fillMaxWidth())
@@ -126,7 +135,7 @@ private fun Learning(
         title = if (state.isSilent) "Cisza" else "Uczę się",
         details = listOf("Ekran można zgasić. Po wyjściu z tego widoku nauka trwa dalej w tle."),
         modifier = modifier,
-        isMicOn = true,
+        isWorking = true,
         header = header,
         content = { TimeProgress(state.heardMs, expectedMs) },
     ) {

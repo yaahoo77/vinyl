@@ -4,7 +4,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,10 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.core.Album
 import pl.winyl.core.Side
 import pl.winyl.core.listening.LearningResult
@@ -59,15 +56,20 @@ class Listener(
     val listening: StateFlow<ListenUi?> = mutableListening.asStateFlow()
     val learning: StateFlow<Learning?> = mutableLearning.asStateFlow()
     val isMicOn: StateFlow<Boolean> = mutableIsMicOn.asStateFlow()
+    val isLearning: Boolean get() = isMicOn.value && learning.value != null
 
     /** Wywoływać tylko z widocznego ekranu: z tła Android nie pozwala włączyć mikrofonu. */
     fun listen() {
         mutableLearning.value = null
-        useMicrophone({ mutableListening.value = it?.let(ListenUi::Failed) ?: ListenUi.Waiting }) {
-            // Mikrofon słyszałby Spotify i mógłby rozpoznać je zamiast płyty.
-            silenceSpotify()
+        useMicrophone({ mutableListening.value = it?.let(ListenUi::Failed) ?: ListenUi.Preparing }) {
+            playback.silence()
+            playback.findDevice()?.let {
+                mutableListening.value = ListenUi.SpotifyFailed(it)
+                return@useMicrophone
+            }
             val known = withContext(worker) { library.knownSides() }
             val recognizer = Recognizer(known.index)
+            mutableListening.value = ListenUi.Waiting
             val (result, heardAtMs) = sound().map { recognizer.add(it.samples) to it.endedAtMs }.flowOn(worker)
                 .first { (recognition, _) ->
                     when (recognition) {
@@ -93,8 +95,9 @@ class Listener(
         }
         mutableListening.value = null
         isSideOver.value = false
-        useMicrophone({ show(it?.let(LearnState::Failed) ?: LearnState.Waiting) }) {
-            silenceSpotify()
+        useMicrophone({ show(it?.let(LearnState::Failed) ?: LearnState.Preparing) }) {
+            playback.silence()
+            show(LearnState.Waiting)
             val learner = SideLearner(side.tracks.map { it.durationMs })
             val (result, _) = sound().map { sound ->
                 val result = learner.add(sound.samples) ?: if (isSideOver.value) learner.finish() else null
@@ -132,30 +135,26 @@ class Listener(
     /** [report] dostaje null przy starcie, a potem ewentualny kłopot z mikrofonem. */
     private fun useMicrophone(report: (MicProblem?) -> Unit, block: suspend () -> Unit) {
         val previous = job
+        previous?.cancel()
         if (!hasPermission()) {
-            previous?.cancel()
             report(MicProblem.DENIED)
             return
         }
         report(null)
         mutableIsMicOn.value = true
         startService()
-        job = scope.launch {
-            previous?.cancelAndJoin()
+        val started = scope.launch {
+            // Naraz może działać tylko jeden AudioRecord.
+            previous?.join()
             try {
                 block()
             } catch (_: MicBusy) {
                 report(MicProblem.BUSY)
-            } finally {
-                // Zadanie zastąpione przez następne nie wyłącza mikrofonu, którego tamto już używa.
-                if (job === coroutineContext.job) mutableIsMicOn.value = false
             }
         }
-    }
-
-    private suspend fun silenceSpotify() {
-        playback.end()
-        withTimeoutOrNull(SILENCE_LIMIT_MS) { playback.isBusy.first { !it } }
+        job = started
+        // Także po anulowaniu przed startem. Zadanie już zastąpione nie gasi mikrofonu, którego używa następne.
+        started.invokeOnCompletion { if (job === started) mutableIsMicOn.value = false }
     }
 
     private suspend fun play(side: KnownSide, learnedMs: Long, heardAtMs: Long) {
@@ -185,8 +184,4 @@ class Listener(
     }
 
     private suspend fun find(side: KnownSide): Record? = library.records.first().find { it.album.id == side.albumId }
-
-    private companion object {
-        const val SILENCE_LIMIT_MS = 15_000L
-    }
 }

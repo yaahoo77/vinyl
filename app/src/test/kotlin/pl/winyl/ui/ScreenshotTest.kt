@@ -232,6 +232,8 @@ abstract class Screenshots(private val size: String) {
     @Test
     fun listenScreen() {
         val long = Mocks.longAlbum
+        shoot("sluchaj_przygotowanie") { Listen(ListenUi.Preparing) }
+        shoot("sluchaj_bez-spotify") { Listen(ListenUi.SpotifyFailed(Problem.SpotifyMissing)) }
         shoot("sluchaj_czeka") { Listen(ListenUi.Waiting) }
         shoot("sluchaj_rozpoznaje") { Listen(ListenUi.Listening) }
         shoot("sluchaj_nieznana") { Listen(ListenUi.Unknown) }
@@ -250,6 +252,7 @@ abstract class Screenshots(private val size: String) {
         val expectedMs = Mocks.learn.expectedMs
         val almostDone = LearnState.Learning(heardMs = expectedMs * 95 / 100, isSilent = false)
         shoot("nauka_gotowa") { Learn(LearnState.Ready) }
+        shoot("nauka_przygotowanie") { Learn(LearnState.Preparing) }
         shoot("nauka_czeka") { Learn(LearnState.Waiting) }
         shoot("nauka_trwa") { Learn(LearnState.Learning(heardMs = 492_000, isSilent = false)) }
         shoot("nauka_cisza") { Learn(LearnState.Learning(heardMs = 487_000, isSilent = true)) }

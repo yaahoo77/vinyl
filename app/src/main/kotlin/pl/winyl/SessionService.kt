@@ -59,7 +59,13 @@ class SessionService : Service() {
         }
         scope.launch {
             // Po wyłączeniu mikrofonu usługa musi przestać się nim tłumaczyć.
-            graph.listener.isMicOn.drop(1).filter { !it }.collect { goForeground() }
+            graph.listener.isMicOn.drop(1).filter { !it }.collect {
+                try {
+                    goForeground()
+                } catch (_: IllegalStateException) {
+                    // Zmiana jest tylko porządkowa, a przy zgaszonym ekranie system może jej odmówić.
+                }
+            }
         }
         scope.launch {
             combine(graph.playback.isBusy, graph.listener.isMicOn) { isPlaying, isMicOn -> isPlaying || isMicOn }
@@ -150,9 +156,13 @@ class SessionService : Service() {
 
         private var isRunning = false
 
-        /** Działającej usługi nie uruchamia drugi raz, bo po rozpoznaniu płyty przy zgaszonym ekranie to zabronione. */
+        /** Po rozpoznaniu płyty przy zgaszonym ekranie system tego zabrania, ale usługa już wtedy działa. */
         fun startForPlayback(context: Context) {
-            if (!isRunning) start(context)
+            try {
+                start(context)
+            } catch (e: IllegalStateException) {
+                if (!isRunning) throw e
+            }
         }
 
         /** Z widocznego ekranu. Dla działającej usługi też jest potrzebne, żeby dostała prawo do mikrofonu. */

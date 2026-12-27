@@ -144,6 +144,9 @@ enum class MicProblem {
 
 /** Rozpoznawanie płyty po „Słuchaj”. Po rozpoznaniu otwiera się odtwarzacz, więc nie ma tu stanu sukcesu. */
 sealed interface ListenUi {
+    /** Zatrzymuje Spotify i szuka urządzenia; mikrofon jeszcze nie słucha. */
+    data object Preparing : ListenUi
+
     /** Mikrofon działa, ale nie słychać jeszcze muzyki. */
     data object Waiting : ListenUi
     data object Listening : ListenUi
@@ -159,6 +162,9 @@ sealed interface ListenUi {
         val side: Char,
     ) : ListenUi
     data class Failed(val problem: MicProblem) : ListenUi
+
+    /** Rozpoznanej płyty nie byłoby na czym puścić. */
+    data class SpotifyFailed(val problem: Problem) : ListenUi
 }
 
 /** [nextSide]: następna strona tej płyty, której jeszcze nie nauczono. */
@@ -175,6 +181,9 @@ data class LearnUi(
 sealed interface LearnState {
     /** Instrukcja przed włączeniem mikrofonu. */
     data object Ready : LearnState
+
+    /** Zatrzymuje Spotify; mikrofon jeszcze nie słucha. */
+    data object Preparing : LearnState
 
     /** Mikrofon działa, czeka na muzykę. */
     data object Waiting : LearnState

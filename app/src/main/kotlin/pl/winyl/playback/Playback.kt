@@ -17,9 +17,11 @@ import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.core.Album
 import pl.winyl.core.Side
 import pl.winyl.core.SpotifyException
+import pl.winyl.core.SpotifyPlayer
 import pl.winyl.core.session.EndReason
 import pl.winyl.core.session.Mode
 import pl.winyl.core.session.Selection
@@ -63,6 +65,7 @@ data class PlaybackSnapshot(val state: PlaybackState, val nowMs: Long)
 class Playback(
     private val scope: CoroutineScope,
     private val runner: SessionRunner,
+    private val player: SpotifyPlayer,
     private val finder: DeviceFinder,
     private val settings: Settings,
     private val nowMs: () -> Long,
@@ -170,6 +173,33 @@ class Playback(
         runner.end()
     }
 
+    /**
+     * Zatrzymuje Spotify także wtedy, gdy gra poza naszą sesją: mikrofon nie odróżni go od płyty. Bez sieci
+     * nie da się tego zrobić, ale wtedy płyta i tak może grać sama.
+     */
+    suspend fun silence() {
+        end()
+        withTimeoutOrNull(SILENCE_LIMIT_MS) { isBusy.first { !it } }
+        try {
+            player.state()?.takeIf { it.isPlaying }?.device?.let { player.pause(it.id) }
+        } catch (_: SpotifyException) {
+            return
+        }
+    }
+
+    /**
+     * Szuka urządzenia zawczasu i w razie potrzeby otwiera Spotify, póki ekran jest widoczny: z tła Android na to
+     * nie pozwoli. Null, gdy jest na czym grać.
+     */
+    suspend fun findDevice(): Problem? = try {
+        finder.find(settings.device.value) {}
+        null
+    } catch (e: SpotifyException) {
+        e.toProblem()
+    } catch (_: SpotifyNotInstalled) {
+        Problem.SpotifyMissing
+    }
+
     /** Puszcza przerwaną stronę od miejsca, w którym płyta powinna być teraz. */
     fun retry() {
         when (val state = state.value) {
@@ -209,6 +239,7 @@ class Playback(
 
     private companion object {
         const val TICK_MS = 500L
+        const val SILENCE_LIMIT_MS = 15_000L
 
         /** Tyle samo, ile po ciszy na płycie: potem słuchanie uznajemy za skończone. */
         const val MAX_PAUSE_MS = 15 * 60_000L

@@ -20,11 +20,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,7 +41,6 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.Graph
-import pl.winyl.playback.PlayRequest
 
 private const val START = "start"
 private const val COLLECTION = "collection"
@@ -50,6 +53,9 @@ private const val LISTEN = "listen"
 private const val LEARN = "learn/{id}/{side}"
 private const val BOUNDARIES = "boundaries/{id}/{side}"
 private const val FADE_MS = 150
+
+/** Menedżery plików nie są zgodne co do typu ZIP. */
+private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
 
 private val Tab.route: String
     get() = when (this) {
@@ -71,14 +77,32 @@ fun Navigation(graph: Graph) {
 
     val login = { graph.login.start(context) }
     val openPlayer = { nav.navigate(PLAYER) { launchSingleTop = true } }
-    val withPermission = rememberPermissions(player)
-    val play = { request: PlayRequest -> withPermission(emptyList()) { player.play(request, openPlayer) } }
     val openListen = { nav.navigate(LISTEN) { launchSingleTop = true } }
-    val listen = {
-        withPermission(listOf(Manifest.permission.RECORD_AUDIO)) {
-            graph.listener.listen()
-            openListen()
+    val ask = rememberPermissions(player) { wish ->
+        when (wish) {
+            is Wish.Play -> player.play(wish.request, openPlayer)
+            is Wish.Learn -> graph.listener.learn(wish.album, wish.side)
+            Wish.Listen -> {
+                graph.listener.listen()
+                openListen()
+            }
         }
+    }
+
+    /** Czeka na potwierdzenie, że trwającą naukę można przerwać. */
+    var afterLearning by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun interruptLearning(action: () -> Unit) {
+        if (graph.listener.isLearning) afterLearning = action else action()
+    }
+    afterLearning?.let { action ->
+        ConfirmDialog(
+            title = "Przerwać naukę?",
+            text = "Trwa nauka strony. Nic się nie zapisze i trzeba będzie zacząć ją od nowa.",
+            confirmText = "Przerwij naukę",
+            onConfirm = action,
+            onDismiss = { afterLearning = null },
+            dismissText = "Ucz dalej",
+        )
     }
 
     Scaffold(
@@ -88,16 +112,15 @@ fun Navigation(graph: Graph) {
                 Column {
                     val isMicOn by graph.listener.isMicOn.collectAsStateWithLifecycle()
                     val learning by graph.listener.learning.collectAsStateWithLifecycle()
-                    if (isMicOn) {
-                        val openMic = {
-                            learning?.let { nav.open("learn/${it.album.id}/${it.side.letter}") } ?: openListen()
-                        }
+                    val learned = learning.takeIf { isMicOn }
+                    if (learned != null) {
+                        val openLearning = { nav.open("learn/${learned.album.id}/${learned.side.letter}") }
+                        // Stop też prowadzi na ekran nauki, bo tam przerwanie trzeba potwierdzić.
                         MicBar(
-                            title = learning?.album?.title ?: "Słucham płyty",
-                            details = learning?.let { "Uczę się strony ${it.side.letter}" } ?: "Rozpoznaję",
-                            onOpen = openMic,
-                            // Przypadkowe dotknięcie nie może skasować kilkunastu minut nauki: potwierdza się ją na ekranie.
-                            onStop = { if (learning != null) openMic() else graph.listener.stop() },
+                            title = learned.album.title,
+                            details = "Uczę się strony ${learned.side.letter}",
+                            onOpen = openLearning,
+                            onStop = openLearning,
                         )
                     } else {
                         playerUi?.let { MiniPlayer(it, openPlayer, player.playback::pause, player.playback::resume) }
@@ -118,7 +141,7 @@ fun Navigation(graph: Graph) {
                 val ui by library.start.collectAsStateWithLifecycle()
                 StartScreen(
                     ui = ui,
-                    onListen = listen,
+                    onListen = { interruptLearning { ask(Wish.Listen) } },
                     onLogin = login,
                     onSettings = { nav.open(SETTINGS) },
                     onAdd = { nav.openTab(Tab.ADD) },
@@ -151,11 +174,20 @@ fun Navigation(graph: Graph) {
                 AlbumScreen(
                     ui = ui,
                     onBack = nav::back,
-                    onPlay = { side, track -> library.request(id, side, track)?.let(play) },
+                    onPlay = { side, track ->
+                        library.request(id, side, track)?.let { interruptLearning { ask(Wish.Play(it)) } }
+                    },
                     onLearn = { side -> ui?.sides?.get(side)?.let { nav.open("learn/$id/${it.letter}") } },
                     onBoundaries = { side -> ui?.sides?.get(side)?.let { nav.open("boundaries/$id/${it.letter}") } },
-                    onEditSides = { nav.open("sides/$id") },
+                    onEditSides = {
+                        if (graph.listener.learning.value?.album?.id != id) nav.open("sides/$id")
+                        else interruptLearning {
+                            graph.listener.stop()
+                            nav.open("sides/$id")
+                        }
+                    },
                     onDelete = {
+                        if (graph.listener.learning.value?.album?.id == id) graph.listener.stop()
                         nav.back()
                         library.delete(id)
                     },
@@ -194,6 +226,7 @@ fun Navigation(graph: Graph) {
                     nav.openTab(tab)
                 }
                 BackHandler(onBack = stop)
+                KeepScreenOn()
                 val shown = ui
                 if (shown == null) {
                     // Rozpoznana płyta za chwilę zacznie grać; bez niej nie ma tu czego pokazać.
@@ -206,7 +239,7 @@ fun Navigation(graph: Graph) {
                     ListenScreen(
                         ui = shown,
                         onStop = stop,
-                        onAgain = listen,
+                        onAgain = { ask(Wish.Listen) },
                         onAdd = { leaveTo(Tab.ADD) },
                         onCollection = { leaveTo(Tab.COLLECTION) },
                         onAlbum = { id ->
@@ -231,7 +264,7 @@ fun Navigation(graph: Graph) {
                     LearnScreen(
                         ui = learn,
                         onBack = close,
-                        onStart = { withPermission(listOf(Manifest.permission.RECORD_AUDIO), model::start) },
+                        onStart = { model.wish?.let { interruptLearning { ask(it) } } },
                         onFinish = model::finishSide,
                         onCancel = model::cancel,
                         onNextSide = {
@@ -296,8 +329,12 @@ fun Navigation(graph: Graph) {
                         onRefreshDevices = model::refreshDevices,
                         onVolume = model::setVolume,
                         onExport = { saveFile.launch("winyl-kolekcja.zip") },
-                        // Część menedżerów plików podaje dla ZIP ogólny typ.
-                        onImport = { openFile.launch(arrayOf("application/zip", "application/octet-stream")) },
+                        onImport = {
+                            interruptLearning {
+                                graph.listener.stop()
+                                openFile.launch(ZIP_TYPES)
+                            }
+                        },
                     )
                 }
             }
@@ -306,19 +343,32 @@ fun Navigation(graph: Graph) {
 }
 
 /**
- * Pyta o zgody (zawsze także o powiadomienia, bo w nich jest przycisk Stop) i niezależnie od odpowiedzi woła akcję:
+ * Pyta o zgody (zawsze także o powiadomienia, bo w nich jest przycisk Stop) i niezależnie od odpowiedzi spełnia życzenie:
  * o tym, że czegoś brakuje, mówi dopiero ekran.
  */
 @Composable
-private fun rememberPermissions(player: PlayerModel): (needed: List<String>, action: () -> Unit) -> Unit {
+private fun rememberPermissions(player: PlayerModel, fulfil: (Wish) -> Unit): (Wish) -> Unit {
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        player.awaitingPermission?.invoke()
+        player.awaitingPermission?.let(fulfil)
         player.awaitingPermission = null
     }
-    return { needed, action ->
-        val notifications = listOf(Manifest.permission.POST_NOTIFICATIONS).filter { Build.VERSION.SDK_INT >= 33 }
-        player.awaitingPermission = action
-        request.launch((needed + notifications).toTypedArray())
+    return { wish ->
+        val needed = buildList {
+            if (wish !is Wish.Play) add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        player.awaitingPermission = wish
+        request.launch(needed.toTypedArray())
+    }
+}
+
+/** Przez pierwsze sekundy użytkownik patrzy, czy płyta została poznana. */
+@Composable
+private fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
     }
 }
 

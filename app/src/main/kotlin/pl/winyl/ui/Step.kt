@@ -31,7 +31,7 @@ internal fun Step(
     title: String,
     details: List<String>,
     modifier: Modifier = Modifier,
-    isMicOn: Boolean = false,
+    isWorking: Boolean = false,
     titleStyle: TextStyle = MaterialTheme.typography.headlineMedium,
     header: @Composable () -> Unit = {},
     content: @Composable () -> Unit = {},
@@ -60,7 +60,7 @@ internal fun Step(
                         },
                         style = titleStyle,
                     )
-                    if (isMicOn) LoadingIndicator(description = "Mikrofon działa")
+                    if (isWorking) LoadingIndicator()
                 }
                 content()
                 details.forEach { text ->

@@ -56,6 +56,7 @@ class PlaybackTest {
                 nowMs = { currentTime },
                 onSideListened = { _, _ -> setup.listened++ },
             ),
+            player = player,
             finder = DeviceFinder(player, { listOf("Mój telefon") }) { isSpotifyInstalled },
             settings = Settings(prefs("settings")),
             nowMs = { currentTime },

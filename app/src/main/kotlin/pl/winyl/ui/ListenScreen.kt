@@ -27,15 +27,30 @@ fun ListenScreen(
                 title = "Opuść igłę",
                 details = listOf("Czekam na muzykę. Telefon połóż blisko głośnika."),
                 modifier = step,
-                isMicOn = true,
+                isWorking = true,
             ) {
                 NeutralButton("Zatrzymaj", onStop, Modifier.fillMaxWidth())
+            }
+            ListenUi.Preparing -> Step(
+                title = "Przygotowuję Spotify",
+                details = listOf("Za chwilę włączę mikrofon. Jeśli otworzy się Spotify, wróć tutaj."),
+                modifier = step,
+                isWorking = true,
+            ) {
+                NeutralButton("Zatrzymaj", onStop, Modifier.fillMaxWidth())
+            }
+            is ListenUi.SpotifyFailed -> Step(
+                title = "Nie mogę puścić Spotify",
+                details = listOf(problemText(ui.problem)),
+                modifier = step,
+            ) {
+                PrimaryButton("Spróbuj ponownie", onAgain, Modifier.fillMaxWidth())
             }
             ListenUi.Listening -> Step(
                 title = "Rozpoznaję płytę",
                 details = listOf("Potrwa to ok. 10-15 s."),
                 modifier = step,
-                isMicOn = true,
+                isWorking = true,
             ) {
                 NeutralButton("Zatrzymaj", onStop, Modifier.fillMaxWidth())
             }

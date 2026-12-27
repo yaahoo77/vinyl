@@ -17,6 +17,12 @@ internal const val MIN_MUSIC_MS = 6_000L
 /** Tak długo mikrofon czeka na muzykę. */
 internal const val NO_MUSIC_MS = 5 * 60_000L
 
+/** Krótszy dźwięk, po którym zapada długa cisza, to rozmowa przed opuszczeniem igły, a nie przerwana strona. */
+private const val FALSE_START_MS = 30_000L
+
+/** Fałszywe początki zaczynają czekanie od nowa, ale nie bez końca. */
+private const val MAX_WAIT_MS = 20 * 60_000L
+
 /** Taka część strony wystarczy, żeby uznać ją za wysłuchaną: wydania różnią się długością i liczbą utworów. */
 private const val MIN_HEARD_PART = 0.8
 
@@ -46,6 +52,7 @@ class SideLearner(private val durationsMs: List<Long>) {
     private val detector = SilenceDetector()
     private var samplesHeard = 0L
     private var musicFromMs: Long? = null
+    private var waitingFromMs = 0L
 
     private val elapsedMs get() = samplesHeard * 1000 / SAMPLE_RATE
     private val heardMs get() = musicFromMs?.let { elapsedMs - detector.silentForMs - it } ?: 0
@@ -66,6 +73,10 @@ class SideLearner(private val durationsMs: List<Long>) {
             detector.add(part)
             samplesHeard += part.size
             if (musicFromMs == null) musicFromMs = findMusic()
+            if (musicFromMs != null && heardMs < FALSE_START_MS && detector.silentForMs >= INTERRUPTED_SILENCE_MS) {
+                musicFromMs = null
+                waitingFromMs = elapsedMs - detector.silentForMs
+            }
             if (isOver()) return finish()
         }
         return null
@@ -82,13 +93,14 @@ class SideLearner(private val durationsMs: List<Long>) {
     }
 
     private fun isOver(): Boolean {
-        val fromMs = musicFromMs ?: return elapsedMs >= NO_MUSIC_MS
+        val fromMs = musicFromMs ?: return elapsedMs - waitingFromMs >= NO_MUSIC_MS || elapsedMs >= MAX_WAIT_MS
         return detector.silentForMs >= (if (isMostlyHeard) END_SILENCE_MS else INTERRUPTED_SILENCE_MS) ||
             elapsedMs - fromMs >= expectedMs * LIMIT_PART + LIMIT_EXTRA_MS
     }
 
     private fun findMusic(): Long? {
-        val silence = listOf(Gap(0, 0)) + detector.gaps + Gap(elapsedMs, elapsedMs)
+        val gaps = detector.gaps.filter { it.startMs >= waitingFromMs }
+        val silence = listOf(Gap(waitingFromMs, waitingFromMs)) + gaps + Gap(elapsedMs, elapsedMs)
         val music = silence.zipWithNext().find { (before, after) -> after.startMs - before.endMs >= MIN_MUSIC_MS }
         return music?.first?.endMs
     }

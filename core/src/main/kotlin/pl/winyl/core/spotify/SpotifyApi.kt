@@ -183,7 +183,8 @@ class SpotifyApi(
         fun track(json: JsonObject) = Track(
             uri = json.string("uri"),
             title = json.string("name"),
-            durationMs = json.long("duration_ms"),
+            // Utwór niedostępny w tym kraju miewa długość 0, a z długości wyliczane są miejsca na stronie.
+            durationMs = json.long("duration_ms").coerceAtLeast(1),
         )
 
         /** Bez identyfikatora urządzeniem nie da się sterować, więc jest pomijane. */

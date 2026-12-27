@@ -76,6 +76,7 @@ class ListenerTest {
                 nowMs = { scope.currentTime },
                 onSideListened = { _, _ -> },
             ),
+            player = player,
             finder = DeviceFinder(player, { listOf("Mój telefon") }) { true },
             settings = Settings(context.getSharedPreferences("settings", Context.MODE_PRIVATE)),
             nowMs = { scope.currentTime },
@@ -189,6 +190,41 @@ class ListenerTest {
         passUntil(5_000) { !setup.listener.isMicOn.value }
         assertNull(setup.listener.learning.value)
         assertTrue(library.records.first().single().learned.isEmpty())
+    }
+
+    @Test
+    fun `nauka zatrzymuje też muzykę włączoną ręcznie w Spotify`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        setup.player.play("p", listOf("t1"), 0)
+        heard = song
+        setup.listener.learn(album, side)
+        passUntil(30_000) { setup.listener.learning.value?.state is LearnState.Learning }
+        assertEquals("pause", setup.player.calls.last())
+    }
+
+    @Test
+    fun `bez Spotify na telefonie mikrofon się nie włącza`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        setup.player.devices = emptyList()
+        setup.listener.listen()
+        passUntil(60_000) { setup.listener.listening.value is ListenUi.SpotifyFailed }
+        assertFalse(setup.listener.isMicOn.value)
+    }
+
+    @Test
+    fun `szybkie zatrzymywanie i wznawianie nie zostawia włączonego mikrofonu`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        heard = song
+        setup.listener.listen()
+        passUntil(20_000) { setup.listener.listening.value == ListenUi.Listening }
+        setup.listener.stop()
+        setup.listener.listen()
+        setup.listener.stop()
+        passUntil(5_000) { !setup.listener.isMicOn.value }
+        assertNull(setup.listener.listening.value)
     }
 
     @Test

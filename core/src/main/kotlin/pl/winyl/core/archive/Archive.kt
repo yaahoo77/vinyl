@@ -60,6 +60,9 @@ private const val END = "koniec.json"
 private const val MAX_RECORDS = 10_000
 private const val MAX_JSON_BYTES = 1 shl 20
 private const val MAX_ALBUM_PRINT_BYTES = 24 shl 20
+
+// Baza na telefonie nie odczyta wiersza powyżej 2 MB. Zwykła strona osiągnęłaby 1,5 MB dopiero po ok. 55 minutach.
+private const val MAX_SIDE_PRINT_BYTES = 3 shl 19
 private const val MAX_GAPS = 2_000
 private const val MAX_TIME_MS = 6 * 3_600_000L
 
@@ -155,7 +158,7 @@ private class ArchiveReader(input: InputStream) {
         var printBytesLeft = MAX_ALBUM_PRINT_BYTES
         val record = readJson().toRecord { letter ->
             require(zip.nextEntry?.name == printName(number, letter))
-            readEntry(printBytesLeft).also { printBytesLeft -= it.size }.toFingerprint()
+            readEntry(minOf(printBytesLeft, MAX_SIDE_PRINT_BYTES)).also { printBytesLeft -= it.size }.toFingerprint()
         }
         record.requireConsistent()
         require(albumIds.add(record.album.id))
@@ -209,6 +212,8 @@ private fun printName(number: Int, letter: Char) = "$number/$letter.odcisk"
 
 /** Te same zasady przy zapisie i odczycie, żeby nie dało się zrobić kopii, której potem nie da się wczytać. */
 private fun ArchivedRecord.requireConsistent() {
+    // Identyfikator trafia do adresów ekranów i Spotify, więc nie może zawierać np. ukośnika.
+    require(album.id.isNotEmpty() && album.id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) { "Zły album" }
     require(album.tracks.isNotEmpty()) { "Album bez utworów" }
     require(album.tracks.all { it.durationMs in 1..MAX_TIME_MS }) { "Złe długości utworów" }
     require(letters.all { it in 'A'..'Z' } && plays.all { it.side in 'A'..'Z' }) { "Zła litera strony" }
@@ -220,6 +225,7 @@ private fun ArchivedRecord.requireConsistent() {
             require(trackStartsMs.size == side.tracks.size && trackStartsMs.isOrderedTime()) { "Złe początki utworów" }
             val gapEdges = gaps.flatMap { listOf(it.startMs, it.endMs) }
             require(gaps.size <= MAX_GAPS && gapEdges.isOrderedTime()) { "Złe przerwy" }
+            require(fingerprint.hashes.size <= MAX_SIDE_PRINT_BYTES / PAIR_BYTES) { "Za duży odcisk" }
             require(fingerprint.isUsable()) { "Zły odcisk" }
         }
     }
