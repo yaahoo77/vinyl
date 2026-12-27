@@ -5,24 +5,32 @@ import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.protocol.client.CallResult
-import com.spotify.protocol.types.Empty
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.core.spotify.SpotifyAuth
 
+/** Co naprawdę gra na tym telefonie. */
+data class LocalPlace(val trackUri: String, val durationMs: Long, val positionMs: Long)
+
 /** Aplikacja Spotify na tym telefonie, sterowana bez otwierania jej na ekranie. */
 interface LocalSpotify {
-    /** Budzi ją w tle. False, gdy się nie udało. */
-    suspend fun wake(): Boolean
+    /** Budzi ją w tle. False, gdy się nie udało. Za pierwszym razem Spotify pyta użytkownika o zgodę. */
+    suspend fun wake(limitMs: Long = 20_000): Boolean
 
     /** Przenosi granie na ten telefon. */
     suspend fun becomeActive()
     suspend fun play(trackUri: String)
     suspend fun pause()
+    suspend fun seekTo(positionMs: Long)
+
+    /** Null, gdy nic nie gra albo nie ma połączenia. */
+    suspend fun place(): LocalPlace?
 
     /** Bez tego Spotify nie mogłoby zasnąć. */
     fun release()
@@ -30,7 +38,8 @@ interface LocalSpotify {
 
 /**
  * App Remote, czyli biblioteka Spotify do sterowania aplikacją na tym samym telefonie. Granie i tak idzie przez Web
- * API, bo tylko ono puszcza listę utworów od wybranego miejsca, ale nie widzi ono telefonu, na którym Spotify śpi.
+ * API, bo tylko ono puszcza listę utworów, ale nie widzi ono telefonu, na którym Spotify śpi. Biblioteka działa
+ * w wątku głównym.
  */
 class AppRemote(private val app: Context, private val clientId: String) : LocalSpotify {
     private var remote: SpotifyAppRemote? = null
@@ -39,14 +48,14 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
     /** Dlaczego ostatnie budzenie się nie udało. */
     val problem: StateFlow<String?> = mutableProblem.asStateFlow()
 
-    override suspend fun wake(): Boolean {
-        if (remote?.isConnected == true) return true
+    override suspend fun wake(limitMs: Long): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (remote?.isConnected == true) return@withContext true
         release()
         val params = ConnectionParams.Builder(clientId)
             .setRedirectUri(SpotifyAuth.REDIRECT_URI)
             .showAuthView(true)
             .build()
-        val failure = withTimeoutOrNull(CONNECT_LIMIT_MS) {
+        val failure = withTimeoutOrNull(limitMs) {
             suspendCancellableCoroutine { waiting ->
                 SpotifyAppRemote.connect(app, params, object : Connector.ConnectionListener {
                     override fun onConnected(connected: SpotifyAppRemote) {
@@ -65,19 +74,29 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
             }
         } ?: "brak odpowiedzi"
         mutableProblem.value = failure.ifEmpty { null }
-        return failure.isEmpty()
+        failure.isEmpty()
     }
 
     override suspend fun becomeActive() {
-        remote?.connectApi?.connectSwitchToLocalDevice()?.finish()
+        ask { it.connectApi.connectSwitchToLocalDevice() }
     }
 
     override suspend fun play(trackUri: String) {
-        remote?.playerApi?.play(trackUri)?.finish()
+        ask { it.playerApi.play(trackUri) }
     }
 
     override suspend fun pause() {
-        remote?.playerApi?.pause()?.finish()
+        ask { it.playerApi.pause() }
+    }
+
+    override suspend fun seekTo(positionMs: Long) {
+        ask { it.playerApi.seekTo(positionMs) }
+    }
+
+    override suspend fun place(): LocalPlace? {
+        val state = ask { it.playerApi.playerState }?.takeIf { !it.isPaused } ?: return null
+        val track = state.track ?: return null
+        return LocalPlace(track.uri, track.duration, state.playbackPosition)
     }
 
     override fun release() {
@@ -85,19 +104,19 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
         remote = null
     }
 
-    /** O tym, czy się udało, i tak rozstrzyga lista urządzeń z Web API. */
-    private suspend fun CallResult<Empty>.finish() {
-        withTimeoutOrNull(COMMAND_LIMIT_MS) {
+    /** Null przy braku połączenia i po błędzie: o tym, czy się udało, i tak rozstrzyga następny odczyt. */
+    private suspend fun <T> ask(request: (SpotifyAppRemote) -> CallResult<T>): T? = withContext(Dispatchers.Main.immediate) {
+        val connected = remote?.takeIf { it.isConnected } ?: return@withContext null
+        withTimeoutOrNull(ANSWER_LIMIT_MS) {
             suspendCancellableCoroutine { waiting ->
-                setResultCallback { if (waiting.isActive) waiting.resume(Unit) }
-                setErrorCallback { if (waiting.isActive) waiting.resume(Unit) }
+                request(connected)
+                    .setResultCallback { if (waiting.isActive) waiting.resume(it) }
+                    .setErrorCallback { if (waiting.isActive) waiting.resume(null) }
             }
         }
     }
 
     private companion object {
-        /** Za pierwszym razem Spotify pyta użytkownika o zgodę. */
-        const val CONNECT_LIMIT_MS = 20_000L
-        const val COMMAND_LIMIT_MS = 5_000L
+        const val ANSWER_LIMIT_MS = 5_000L
     }
 }

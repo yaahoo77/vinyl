@@ -5,6 +5,7 @@ import pl.winyl.core.PlaybackState
 import pl.winyl.core.SpotifyException
 import pl.winyl.core.SpotifyPlayer
 import pl.winyl.core.Track
+import pl.winyl.spotify.LocalPlace
 import pl.winyl.spotify.LocalSpotify
 
 fun device(id: String, name: String, type: String = "Smartphone") = Device(
@@ -67,8 +68,9 @@ class FakePlayer(private val nowMs: () -> Long = { 0 }, private val tracks: List
 
 class FakeLocalSpotify(private val canWake: Boolean = false, private val onPlay: () -> Unit = {}) : LocalSpotify {
     val calls = mutableListOf<String>()
+    var onPlace: () -> LocalPlace? = { null }
 
-    override suspend fun wake() = canWake.also { calls += "wake" }
+    override suspend fun wake(limitMs: Long) = canWake.also { calls += "wake" }
 
     override suspend fun becomeActive() {
         calls += "active"
@@ -82,6 +84,12 @@ class FakeLocalSpotify(private val canWake: Boolean = false, private val onPlay:
     override suspend fun pause() {
         calls += "pause"
     }
+
+    override suspend fun seekTo(positionMs: Long) {
+        calls += "seek $positionMs"
+    }
+
+    override suspend fun place() = onPlace()
 
     override fun release() = Unit
 }

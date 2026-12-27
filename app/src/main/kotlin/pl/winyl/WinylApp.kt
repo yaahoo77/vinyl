@@ -32,6 +32,7 @@ import pl.winyl.spotify.DeviceFinder
 import pl.winyl.spotify.AppRemote
 import pl.winyl.spotify.EncryptedTokenStore
 import pl.winyl.spotify.Login
+import pl.winyl.spotify.PhonePlayer
 
 class WinylApp : Application() {
     lateinit var graph: Graph
@@ -52,17 +53,17 @@ class Graph(private val app: Application) {
     private val auth = SpotifyAuth(BuildConfig.SPOTIFY_CLIENT_ID, tokens)
 
     val spotify = SpotifyApi(auth)
+    val localSpotify = AppRemote(app, BuildConfig.SPOTIFY_CLIENT_ID)
     val login = Login(auth, prefs("login"), scope, tokens.isLoggedIn)
     val settings = Settings(prefs("settings"))
     val library = Library(Room.databaseBuilder(app, WinylDb::class.java, "winyl.db").build())
     val backup = Backup(scope, library, app.contentResolver)
-    val localSpotify = AppRemote(app, BuildConfig.SPOTIFY_CLIENT_ID)
     val finder = DeviceFinder(spotify, ::phoneNames, localSpotify, ::openSpotify)
     val playback = Playback(
         scope = scope,
         runner = SessionRunner(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            player = spotify,
+            player = PhonePlayer(spotify, localSpotify, isThisPhone = { settings.device.value == null }),
             volumeMemory = PrefsVolumeMemory(prefs("lowered_volume")),
             nowMs = SystemClock::elapsedRealtime,
             onSideListened = library::addPlay,
