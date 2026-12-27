@@ -4,7 +4,7 @@ Plik dla Claude w nowej rozmowie. Wymagania użytkownika: `docs/opis.txt` (obowi
 
 ## Stan
 
-**Wszystkie trzy etapy są zbudowane**, po code review: 264 testy `core` i 151 testów `app` przechodzi, APK `winyl-3.5.apk` oddany 27.12.2026. Etap 1 działa u użytkownika na telefonie (potwierdził ogólnie). Etap 3 powstał na jego prośbę przed próbą etapu 2 z gramofonem.
+**Wszystkie trzy etapy są zbudowane**, po code review: 264 testy `core` i 151 testów `app` przechodzi, APK `winyl-3.5.apk` oddany 27.12.2026. W repo leży zawsze pod tą samą nazwą `winyl.apk`, żeby link do pobrania (https://github.com/yaahoo77/vinyl/raw/main/winyl.apk) dawał najnowszą wersję. Etap 1 działa u użytkownika na telefonie (potwierdził ogólnie). Etap 3 powstał na jego prośbę przed próbą etapu 2 z gramofonem.
 
 Testy idą na JVM i w Robolectric, na sztucznym dźwięku. **Nie sprawdzone: mikrofon, nauka, rozpoznawanie i pilnowanie na prawdziwym telefonie i prawdziwych płytach.**
 
