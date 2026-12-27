@@ -39,6 +39,8 @@ data class PlayRequest(
     val sideIndex: Int,
     val trackIndex: Int = 0,
     val positionMs: Long = 0,
+    /** Płyta była w tym miejscu o tej chwili zegara i kręci się dalej; null, gdy użytkownik wybrał miejsce sam. */
+    val movingSinceMs: Long? = null,
 ) {
     val side: Side get() = sides[sideIndex]
 }
@@ -135,7 +137,13 @@ class Playback(
                     preparation.value = PlaybackState.Preparing(request, isOpeningSpotify = true)
                 }
                 val selection = Selection(request.album, request.sides, request.sideIndex, device.id)
-                runner.start(selection, settings.volumePercent.value, request.trackIndex, request.positionMs)
+                runner.start(
+                    selection = selection,
+                    volumePercent = settings.volumePercent.value,
+                    trackIndex = request.trackIndex,
+                    positionMs = request.positionMs,
+                    movingSinceMs = request.movingSinceMs,
+                )
                 // Do tej chwili sesja pokazuje jeszcze poprzednią płytę.
                 sessions.first { it.session.selection === selection }
                 null
@@ -173,7 +181,11 @@ class Playback(
                 val position = state.lastActive?.takeIf { it.offsetAt(now) < selection.side.durationMs }?.positionAt(now)
                 play(
                     request = if (position == null) request
-                    else request.copy(trackIndex = position.trackIndex, positionMs = position.positionMs),
+                    else request.copy(
+                        trackIndex = position.trackIndex,
+                        positionMs = position.positionMs,
+                        movingSinceMs = now,
+                    ),
                     reopenSpotify = (state.session as? SessionState.Ended)?.reason == EndReason.NotStarted,
                 )
             }

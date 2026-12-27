@@ -22,6 +22,15 @@ private const val WATCH_MS = 10_000L
 /** Tak długo bez skutku próbujemy sprzątać. Dłużej nie ma sensu trzymać przy życiu całego procesu. */
 internal const val TIDY_UP_MS = 5 * 60_000L
 
+/** Tyle mija od wysłania Play do pierwszego dźwięku. Wartość przyjęta bez pomiaru: trzeba ją zmierzyć na telefonie. */
+internal const val SPOTIFY_START_DELAY_MS = 1_000L
+
+/**
+ * Krótszej końcówki strony nie ma co doganiać: skończyłaby się, zanim odczyt potwierdzi start, a autoodtwarzanie
+ * po niej wyglądałoby na muzykę wybraną przez użytkownika.
+ */
+private const val MIN_LEFT_TO_PLAY_MS = 5_000L
+
 private const val MIN_BACKOFF_MS = 5_000L
 private const val MAX_BACKOFF_MS = 15_000L
 
@@ -70,6 +79,8 @@ internal data class Session(
     val isRecovering: Boolean = false,
     /** Urządzenie, na którym może grać muzyka włączona przez nas. */
     val playingOn: String? = null,
+    /** Kiedy na gramofonie zaczęła się ta strona; null, gdy start nie ma doganiać płyty. */
+    val recordStartedAtMs: Long? = null,
     /** Kiedy strona ucichła; ustawione tylko przez czas, w którym może jeszcze ruszyć autoodtwarzanie. */
     val finishedAtMs: Long? = null,
     /** Ostatni odczyt wyglądał na ręczną zmianę. O oddaniu sterowania decyduje drugi z rzędu. */
@@ -124,7 +135,7 @@ internal data class Session(
             is SessionEvent.DeviceFound -> deviceFound(event.device, nowMs)
             SessionEvent.CommandDone -> commandDone(nowMs)
             is SessionEvent.CommandFailed -> commandFailed(event.error, nowMs)
-        }
+        }.keepUpWithRecord(nowMs)
         val command = handled.nextCommand()
         val next = (if (command == null) handled else handled.afterSending(command, nowMs)).withinLimit(nowMs)
         val save = if (next.savedVolume != savedVolume) SaveVolume(next.savedVolume) else null
@@ -153,9 +164,31 @@ internal data class Session(
                         .filterIsInstance<Command.SetVolume>() + inOrder(deviceId) + starting.playCommand()
                 else -> listOfNotNull(playingOn?.takeIf { it != deviceId }?.let(Command::Pause), search)
             },
+            recordStartedAtMs = event.movingSinceMs?.let { it - offsetMs },
             finishedAtMs = null,
             suspected = false,
             listenedMs = if (previous?.isSameSideAs(selection) == true) listenedMs else 0,
+        )
+    }
+
+    /** Płyta kręci się dalej, gdy start czeka na urządzenie, ściszenie albo ponowienie, więc Play musi ją dogonić. */
+    private fun keepUpWithRecord(nowMs: Long): Session {
+        val active = state as? SessionState.Active ?: return this
+        val offsetMs = nowMs - (recordStartedAtMs ?: return this)
+        val current = active.copy(offsetMs = offsetMs, measuredAtMs = nowMs)
+        if (!isStartQueued && sent?.command !is Command.FindDevice) {
+            return if (active.mode == Mode.STARTING) copy(state = current) else this
+        }
+        val playFromMs = offsetMs + SPOTIFY_START_DELAY_MS
+        if (playFromMs > active.selection.side.durationMs - MIN_LEFT_TO_PLAY_MS) {
+            // Może jeszcze grać to, co było włączone przed tym startem.
+            return close(SessionState.SideFinished(active.selection))
+                .copy(queue = listOfNotNull(playingOn?.let(Command::Pause)))
+        }
+        val play = active.copy(offsetMs = playFromMs).playCommand()
+        return copy(
+            state = current,
+            queue = queue.map { if (it is Command.Play) play.copy(isRetry = it.isRetry) else it },
         )
     }
 
@@ -344,7 +377,9 @@ internal data class Session(
                 if (read.playback?.isPlaying == true) settled else settled.copy(queue = emptyList())
             isStartQueued || command is Command.Setting -> settled
             isConfirmed -> {
-                val offsetMs = state.continuedBy(read.playback, nowMs)
+                // Po wysłaniu Play stan pokazuje dalej miejsce płyty, a Spotify mogło ruszyć z opóźnieniem.
+                val before = (sent?.expected as? SessionState.Active)?.takeIf { command is Command.Play } ?: state
+                val offsetMs = before.continuedBy(read.playback, nowMs)
                 val active = state.copy(mode = if (state.mode == Mode.STARTING) Mode.PLAYING else state.mode)
                 val next = if (command is Command.Play) settled.queueFirst(inOrder(command.deviceId)) else settled
                 when {

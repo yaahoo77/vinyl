@@ -3,6 +3,7 @@ package pl.winyl.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,8 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +55,8 @@ fun SettingsScreen(
     onDevice: (DeviceItem?) -> Unit,
     onRefreshDevices: () -> Unit,
     onVolume: (Int) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FullScreen(modifier) {
@@ -68,6 +73,7 @@ fun SettingsScreen(
             // Listę urządzeń podaje Spotify, więc bez konta nie ma z czego wybierać.
             if (ui.login.isLoggedIn) Devices(ui, onDevice, onRefreshDevices)
             Volume(ui.volumePercent, onVolume)
+            Backup(ui.backup, onExport, onImport)
         }
     }
 }
@@ -192,6 +198,33 @@ private fun Volume(volumePercent: Int, onVolume: (Int) -> Unit) {
             ),
         )
         SecondaryText("Po zakończeniu wraca poprzednia głośność.")
+    }
+}
+
+@Composable
+private fun Backup(backup: BackupUi, onExport: () -> Unit, onImport: () -> Unit) {
+    val isWorking = backup == BackupUi.Working
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Kopia kolekcji")
+        SecondaryText("Plik zawiera płyty, historię odsłuchów i naukę. Logowania do Spotify w nim nie ma.")
+        SecondaryText("Przy imporcie płyty z pliku zastąpią te same płyty w kolekcji.")
+        // Nad przyciskami, bo pod nimi wynik pojawiałby się poza dolną krawędzią ekranu.
+        backupText(backup)?.let { status ->
+            Row(
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isWorking) LoadingIndicator()
+                Text(status, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val button = Modifier.weight(1f)
+            val padding = PaddingValues(horizontal = 8.dp)
+            NeutralButton("Eksportuj", onExport, button, enabled = !isWorking, contentPadding = padding)
+            NeutralButton("Importuj", onImport, button, enabled = !isWorking, contentPadding = padding)
+        }
     }
 }
 

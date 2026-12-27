@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -45,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -162,47 +167,60 @@ internal fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-) {
-    FilledButton(text, onClick, WinylColors.Green, Color.Black, modifier, enabled)
-}
-
-@Composable
-internal fun NeutralButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FilledButton(text, onClick, WinylColors.Active, WinylColors.Text, modifier, enabled = true)
-}
-
-@Composable
-private fun FilledButton(
-    text: String,
-    onClick: () -> Unit,
-    containerColor: Color,
-    contentColor: Color,
-    modifier: Modifier,
-    enabled: Boolean,
+    textStyle: TextStyle = MaterialTheme.typography.labelLarge,
 ) {
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
+            containerColor = WinylColors.Green,
+            contentColor = Color.Black,
             disabledContainerColor = WinylColors.Active,
             disabledContentColor = WinylColors.TextSecondary,
         ),
+    ) {
+        Text(text, style = textStyle, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun NeutralButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = WinylColors.Active,
+            contentColor = WinylColors.Text,
+            disabledContainerColor = WinylColors.Surface,
+            disabledContentColor = WinylColors.TextSecondary,
+        ),
+        contentPadding = contentPadding,
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-internal fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun QuietButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    textStyle: TextStyle = MaterialTheme.typography.labelLarge,
+) {
     TextButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = WinylColors.Text),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = textStyle)
     }
 }
 
@@ -214,29 +232,59 @@ internal fun PlayPauseButton(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val icon = if (isPaused) rememberVectorPainter(Icons.Filled.PlayArrow) else painterResource(R.drawable.ic_pause)
+    if (isPaused) {
+        RoundButton(rememberVectorPainter(Icons.Filled.PlayArrow), "Wznów", onResume, size, modifier)
+    } else {
+        RoundButton(painterResource(R.drawable.ic_pause), "Pauza", onPause, size, modifier)
+    }
+}
+
+@Composable
+internal fun RoundButton(
+    icon: Painter,
+    description: String,
+    onClick: () -> Unit,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .size(size)
             .clip(CircleShape)
             .background(WinylColors.Text)
-            .clickable(role = Role.Button, onClick = if (isPaused) onResume else onPause),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = icon,
-            contentDescription = if (isPaused) "Wznów" else "Pauza",
+            contentDescription = description,
             modifier = Modifier.size(size / 2),
             tint = Color.Black,
         )
     }
 }
 
+/** Pasek tylko do odczytu, dlatego bez uchwytu. */
 @Composable
-internal fun LoadingIndicator(modifier: Modifier = Modifier) {
+internal fun TimeProgress(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
+    val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(WinylColors.Active)) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(WinylColors.Text))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(positionMs, durationMs).forEach { ms ->
+                Text(timeText(ms), color = WinylColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LoadingIndicator(modifier: Modifier = Modifier, description: String = "Ładowanie") {
     CircularProgressIndicator(
-        modifier = modifier.size(24.dp).semantics { contentDescription = "Ładowanie" },
+        modifier = modifier.size(24.dp).semantics { contentDescription = description },
         color = WinylColors.TextSecondary,
         strokeWidth = 2.dp,
     )
@@ -286,6 +334,7 @@ internal fun ConfirmDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    dismissText: String = "Anuluj",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -298,7 +347,7 @@ internal fun ConfirmDialog(
                 },
             )
         },
-        dismissButton = { QuietButton("Anuluj", onDismiss) },
+        dismissButton = { QuietButton(dismissText, onDismiss) },
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
         containerColor = WinylColors.Active,

@@ -33,7 +33,13 @@ class LibraryModel(private val graph: Graph) : ViewModel() {
 
     fun album(id: String): Flow<AlbumUi?> = combine(records, graph.playback.snapshots) { records, snapshot ->
         records?.find { it.album.id == id }?.let { record ->
-            AlbumUi(record.album, record.sides, record.plays.size, snapshot.playingUri(record.album.id))
+            AlbumUi(
+                album = record.album,
+                sides = record.sides,
+                playCount = record.plays.size,
+                playingUri = snapshot.playingUri(record.album.id),
+                learnedSides = record.learned.keys,
+            )
         }
     }
 
@@ -56,6 +62,7 @@ internal fun startUi(records: List<Record>, login: LoginUi) = StartUi(
     recent = records.filter { it.plays.isNotEmpty() }.sortedByDescending { it.plays.first().atMs }
         .take(ROW_LENGTH).map { it.toItem() },
     albums = records.sortedByDescending { it.addedAtMs }.take(ROW_LENGTH).map { it.toItem() },
+    canListen = records.any { it.learned.isNotEmpty() },
 )
 
 internal fun collectionUi(records: List<Record>): CollectionUi {
@@ -81,6 +88,7 @@ private fun Record.toItem() = AlbumItem(
     coverUrl = album.coverUrl,
     sideCount = sides.size,
     playCount = plays.size,
+    learnedSides = learned.keys.toList(),
 )
 
 /** Po adresie, a nie po numerze, bo podział na strony można zmienić w trakcie grania. */

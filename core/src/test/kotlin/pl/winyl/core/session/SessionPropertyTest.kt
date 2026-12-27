@@ -96,6 +96,7 @@ class SessionPropertyTest {
                     trackIndex = random.nextInt(2),
                     positionMs = random.nextLong(2 * MINUTE),
                     volumePercent = QUIET,
+                    movingSinceMs = if (random.nextBoolean()) nowMs - random.nextLong(MINUTE) else null,
                 )
             roll < 8 -> SessionEvent.Pause
             roll < 12 -> SessionEvent.Resume
@@ -206,6 +207,36 @@ class SessionPropertyTest {
                 assertNull("wpis, ziarno $seed", memory.saved)
                 assertFalse("isBusy, ziarno $seed", runner.isBusy.value)
                 assertEquals(0, time.pendingTimers)
+            }
+        }
+    }
+
+    @Test
+    fun `rozpoznana plyta i Spotify graja rowno mimo opoznien albo Spotify milczy`() {
+        repeat(3_000) { seed ->
+            val random = Random(seed)
+            with(randomConditions(random)) {
+                spotify.crossfadeMs = 0
+                val startOffsetMs = random.nextLong(SIDE_A.durationMs)
+                val place = SIDE_A.positionAt(startOffsetMs)
+                // Obudzone Spotify może przejść do wylosowanego utworu, zanim zdążymy wyłączyć losowanie.
+                val leftMs = SIDE_A.tracks[place.trackIndex].durationMs - place.positionMs
+                if (leftMs < 30_000) spotify.userShuffles(false)
+                val sinceMs = time.nowMs
+                advance(random.nextLong(5_000))
+                startSide(0, place.trackIndex, place.positionMs, movingSinceMs = sinceMs)
+                advance(45_000)
+                val offsetMs = startOffsetMs + time.nowMs - sinceMs
+                if (offsetMs < SIDE_A.durationMs - 20_000) {
+                    val spotifyMs = SIDE_A.startOf(SIDE_A.tracks.indexOf(spotify.playing)) + spotify.progressMs
+                    // Udawane Spotify rusza po połowie czasu odpowiedzi, czyli do 1,25 s po Play.
+                    assertTrue("$state, ziarno $seed", spotifyMs - offsetMs in -250..SPOTIFY_START_DELAY_MS)
+                } else {
+                    advance(MINUTE)
+                    assertEquals("ziarno $seed", SessionState.SideFinished(side(0)), state)
+                    assertFalse("gra po końcu, ziarno $seed", spotify.isPlaying)
+                    assertFalse("isBusy, ziarno $seed", runner.isBusy.value)
+                }
             }
         }
     }

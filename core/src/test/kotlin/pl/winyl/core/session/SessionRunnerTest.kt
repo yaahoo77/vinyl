@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.winyl.core.Side
 import pl.winyl.core.SpotifyException
 import pl.winyl.core.Track
 
@@ -296,6 +297,160 @@ class SessionRunnerTest {
         advance(MINUTE)
         assertFailed(SpotifyException.NoNetwork::class.java)
         assertEquals(listOf(lower, noShuffle, restore), commands)
+    }
+
+    // Doganianie płyty, która już gra
+
+    /** Miejsce na stronie, w którym jest teraz igła, jeśli [startOffsetMs] było prawdą w chwili startu testu. */
+    private class Gramophone(private val fixture: Fixture, private val startOffsetMs: Long) {
+        val sinceMs = fixture.time.nowMs
+        fun offsetAt(nowMs: Long) = startOffsetMs + nowMs - sinceMs
+
+        /** O ile Spotify wyprzedza igłę. */
+        fun spotifyLeadMs() = with(fixture) {
+            val trackIndex = SIDE_A.tracks.indexOfFirst { it.title == spotify.playing?.title }
+            SIDE_A.startOf(trackIndex) + spotify.progressMs - offsetAt(time.nowMs)
+        }
+    }
+
+    private fun Fixture.chase(trackIndex: Int, positionMs: Long): Gramophone {
+        val gramophone = Gramophone(this, SIDE_A.startOf(trackIndex) + positionMs)
+        startSide(trackIndex = trackIndex, positionMs = positionMs, movingSinceMs = time.nowMs)
+        return gramophone
+    }
+
+    private val Fixture.plays get() = commands.filterIsInstance<Command.Play>()
+
+    @Test
+    fun `Play dostaje miejsce, w ktorym plyta jest w chwili wyslania`() = with(Fixture()) {
+        spotify.commandLatencyMs = { 1_600 }
+        spotify.userShuffles(true)
+        spotify.userRepeats(true)
+        val gramophone = chase(trackIndex = 1, positionMs = 30_000)
+        advance(20_000)
+        assertEquals(listOf(lower, noShuffle, noRepeat), commands.dropLast(1))
+        assertTrue("${plays.single()}", plays.single().positionMs > 37_000)
+        // Udawane Spotify rusza w połowie czasu odpowiedzi.
+        assertEquals(SPOTIFY_START_DELAY_MS - 800, gramophone.spotifyLeadMs())
+        assertEquals(Mode.PLAYING, active.mode)
+        assertShowsRealProgress()
+    }
+
+    @Test
+    fun `miejsce sprzed startu tez jest przesuwane`() = with(Fixture()) {
+        val recognizedAt = time.nowMs
+        advance(40_000)
+        startSide(trackIndex = 0, positionMs = 60_000, movingSinceMs = recognizedAt)
+        advance(5_000)
+        assertEquals(60_000 + time.nowMs - recognizedAt + SPOTIFY_START_DELAY_MS - 50, spotify.progressMs)
+    }
+
+    @Test
+    fun `w trakcie startu stan pokazuje miejsce plyty`() = with(Fixture()) {
+        spotify.commandLatencyMs = { 700 }
+        spotify.reportLagMs = 1_000
+        val gramophone = chase(trackIndex = 0, positionMs = 10_000)
+        var seen = 0
+        while (seen == 0 || active.mode == Mode.STARTING) {
+            advance(100)
+            if (active.mode != Mode.STARTING) break
+            assertEquals(gramophone.offsetAt(active.measuredAtMs), active.offsetMs)
+            assertTrue("odświeżane przy każdym zdarzeniu", time.nowMs - active.measuredAtMs <= 700)
+            seen++
+        }
+        assertTrue("$seen", seen > 20)
+        assertShowsRealProgress()
+    }
+
+    @Test
+    fun `gdy plyta przejdzie do nastepnego utworu, Spotify zaczyna od niego`() = with(Fixture()) {
+        spotify.commandLatencyMs = { 1_000 }
+        val gramophone = chase(trackIndex = 0, positionMs = 3 * MINUTE - 500)
+        advance(10_000)
+        assertEquals(SIDE_A.tracks.drop(1).map { it.uri }, plays.single().trackUris)
+        assertEquals("a2", spotify.playing?.title)
+        assertEquals(SPOTIFY_START_DELAY_MS - 500, gramophone.spotifyLeadMs())
+        assertEquals(1, active.positionAt(time.nowMs).trackIndex)
+    }
+
+    @Test
+    fun `Play ponowione po losowaniu znowu dogania plyte`() = with(Fixture()) {
+        spotify.commandLatencyMs = { 1_000 }
+        spotify.userSwitchesTo(null)
+        spotify.userShuffles(true)
+        val gramophone = chase(trackIndex = 1, positionMs = 30_000)
+        advance(20_000)
+        // Pierwsze po szukaniu (1 s); między próbami są ściszenie i wyłączenie losowania.
+        assertEquals(listOf(playA(from = 1, positionMs = 32_000), playA(from = 1, positionMs = 36_800)), plays)
+        assertEquals(SPOTIFY_START_DELAY_MS - 500, gramophone.spotifyLeadMs())
+        assertEquals("a2", spotify.playing?.title)
+        assertEquals(Mode.PLAYING, active.mode)
+        assertShowsRealProgress()
+    }
+
+    @Test
+    fun `Spotify, ktore ruszylo duzo pozniej, gra dalej i pokazuje swoje miejsce`() = with(Fixture()) {
+        chase(trackIndex = 0, positionMs = 30_000)
+        while (!spotify.isPlaying) advance(10)
+        // Buforowanie: dźwięk rusza 9 s po Play.
+        spotify.userSeeksBy(-9_000)
+        advance(MINUTE)
+        assertEquals(Mode.PLAYING, active.mode)
+        assertEquals(1, plays.size)
+        assertShowsRealProgress()
+    }
+
+    @Test
+    fun `strona skonczona w trakcie startu nie rusza w Spotify`() {
+        for (leftMs in listOf(0L, 500, 2_000, 5_900)) with(Fixture()) {
+            spotify.autoplay = OTHER_MUSIC
+            spotify.commandLatencyMs = { 1_000 }
+            chase(trackIndex = 2, positionMs = 3 * MINUTE - leftMs)
+            advance(MINUTE)
+            assertEquals("$leftMs ms", SessionState.SideFinished(side(0)), state)
+            assertEquals("$leftMs ms", emptyList<Command.Play>(), plays)
+            assertFalse(spotify.isPlaying)
+            assertEquals(USER_VOLUME, spotify.volumeOf(PHONE))
+            assertEquals(emptyList<Char>(), listened)
+            assertFalse(runner.isBusy.value)
+        }
+    }
+
+    @Test
+    fun `strona skonczona w trakcie startu zatrzymuje poprzednia plyte`() = with(Fixture()) {
+        val previous = ALBUM.copy(id = "inny", tracks = OTHER_MUSIC)
+        runner.start(Selection(previous, listOf(Side('A', OTHER_MUSIC)), 0, PHONE), QUIET)
+        advance(10_000)
+        assertTrue(spotify.isPlaying)
+        val sent = commandsDuring {
+            startSide(trackIndex = 2, positionMs = 3 * MINUTE, movingSinceMs = time.nowMs)
+            advance(MINUTE)
+        }
+        assertEquals(listOf(pause, restore), sent)
+        assertEquals(SessionState.SideFinished(side(0)), state)
+        assertFalse(spotify.isPlaying)
+        assertFalse(runner.isBusy.value)
+    }
+
+    @Test
+    fun `pauza w trakcie doganiania zatrzymuje tam, gdzie byla plyta`() = with(Fixture()) {
+        val gramophone = chase(trackIndex = 0, positionMs = 30_000)
+        advance(150)
+        runner.pause()
+        advance(10_000)
+        assertEquals(Mode.PAUSED, active.mode)
+        assertFalse(spotify.isPlaying)
+        assertShowsRealProgress()
+        assertEquals(gramophone.offsetAt(gramophone.sinceMs) + 2_000.0, spotify.progressMs.toDouble(), 1_500.0)
+    }
+
+    @Test
+    fun `nowy wybor reczny po doganianiu nie jest juz przesuwany`() = with(Fixture()) {
+        chase(trackIndex = 0, positionMs = 30_000)
+        advance(10_000)
+        startSide(trackIndex = 1, positionMs = 20_000)
+        advance(10_000)
+        assertEquals(playA(from = 1, positionMs = 20_000), commands.last())
     }
 
     // Wybór w trakcie sesji

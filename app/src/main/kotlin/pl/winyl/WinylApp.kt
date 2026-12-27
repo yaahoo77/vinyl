@@ -1,10 +1,14 @@
 package pl.winyl
 
+import android.Manifest
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings.Global
+import androidx.core.content.ContextCompat
 import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +23,9 @@ import pl.winyl.data.Library
 import pl.winyl.data.PrefsVolumeMemory
 import pl.winyl.data.Settings
 import pl.winyl.data.WinylDb
+import pl.winyl.listening.Listener
+import pl.winyl.listening.microphone
 import pl.winyl.playback.Playback
-import pl.winyl.playback.PlaybackService
 import pl.winyl.spotify.DeviceFinder
 import pl.winyl.spotify.EncryptedTokenStore
 import pl.winyl.spotify.Login
@@ -46,7 +51,8 @@ class Graph(private val app: Application) {
     val spotify = SpotifyApi(auth)
     val login = Login(auth, prefs("login"), scope, tokens.isLoggedIn)
     val settings = Settings(prefs("settings"))
-    val library = Library(Room.databaseBuilder(app, WinylDb::class.java, "winyl.db").build().library())
+    val resolver: ContentResolver = app.contentResolver
+    val library = Library(Room.databaseBuilder(app, WinylDb::class.java, "winyl.db").build())
     val finder = DeviceFinder(spotify, ::phoneNames, ::openSpotify)
     val playback = Playback(
         scope = scope,
@@ -61,7 +67,17 @@ class Graph(private val app: Application) {
         settings = settings,
         nowMs = SystemClock::elapsedRealtime,
         findRecord = { albumId -> library.records.first().find { it.album.id == albumId } },
-        startService = { PlaybackService.start(app) },
+        startService = { SessionService.startForPlayback(app) },
+    )
+    val listener = Listener(
+        scope = scope,
+        library = library,
+        playback = playback,
+        sound = { microphone(app, SystemClock::elapsedRealtime) },
+        hasPermission = {
+            ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        },
+        startService = { SessionService.start(app) },
     )
 
     /** Bez tokenów nie da się już zatrzymać muzyki ani oddać głośności, więc kasujemy je dopiero po sprzątaniu. */

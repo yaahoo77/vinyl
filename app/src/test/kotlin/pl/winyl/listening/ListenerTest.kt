@@ -1,0 +1,231 @@
+package pl.winyl.listening
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import pl.winyl.core.Album
+import pl.winyl.core.Track
+import pl.winyl.core.audio.SAMPLE_RATE
+import pl.winyl.core.session.SessionRunner
+import pl.winyl.core.session.SidePlan
+import pl.winyl.data.Library
+import pl.winyl.data.PrefsVolumeMemory
+import pl.winyl.data.Settings
+import pl.winyl.data.WinylDb
+import pl.winyl.playback.FakePlayer
+import pl.winyl.playback.PlayRequest
+import pl.winyl.playback.Playback
+import pl.winyl.playback.toPlayerUi
+import pl.winyl.spotify.DeviceFinder
+import pl.winyl.ui.LearnState
+import pl.winyl.ui.ListenUi
+import pl.winyl.ui.MicProblem
+import pl.winyl.ui.PlayerStatus
+
+/** Droga od dźwięku do Spotify na sztucznej muzyce; dokładność rozpoznawania sprawdzają testy modułu core. */
+@RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalCoroutinesApi::class)
+class ListenerTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val db = Room.inMemoryDatabaseBuilder(context, WinylDb::class.java).allowMainThreadQueries().build()
+    private val library = Library(db) { 0 }
+    private val tracks = (1..2).map { Track("t$it", "Utwór $it", 60_000) }
+    private val album = Album("a", "spotify:album:a", "Płyta", "Zespół", null, null, tracks)
+    private val plan = SidePlan(tracks, listOf('A', 'A'))
+    private val side = plan.sides.single()
+
+    /** Co usłyszy mikrofon po następnym włączeniu. */
+    private var heard = FloatArray(0)
+    private var isMicBusy = false
+    private var hasPermission = true
+
+    @After
+    fun close() = db.close()
+
+    private inner class Setup(scope: TestScope) {
+        val player = FakePlayer({ scope.currentTime }, tracks)
+        val playback = Playback(
+            scope = scope.backgroundScope,
+            runner = SessionRunner(
+                scope = scope.backgroundScope,
+                player = player,
+                volumeMemory = PrefsVolumeMemory(context.getSharedPreferences("lowered_volume", Context.MODE_PRIVATE)),
+                nowMs = { scope.currentTime },
+                onSideListened = { _, _ -> },
+            ),
+            finder = DeviceFinder(player, { listOf("Mój telefon") }) { true },
+            settings = Settings(context.getSharedPreferences("settings", Context.MODE_PRIVATE)),
+            nowMs = { scope.currentTime },
+            findRecord = { null },
+            startService = {},
+        )
+        val listener = Listener(
+            scope = scope.backgroundScope,
+            library = library,
+            playback = playback,
+            sound = { play(scope) },
+            hasPermission = { hasPermission },
+            startService = {},
+            worker = StandardTestDispatcher(scope.testScheduler),
+        )
+    }
+
+    private fun play(scope: TestScope): Flow<Sound> = flow {
+        if (isMicBusy) throw MicBusy()
+        for (from in heard.indices step CHUNK) {
+            val chunk = heard.copyOfRange(from, minOf(from + CHUNK, heard.size))
+            delay(chunk.size * 1_000L / SAMPLE_RATE)
+            emit(Sound(chunk, scope.currentTime))
+        }
+        delay(Long.MAX_VALUE)
+    }
+
+    /** Losowe wybrzmiewające dźwięki: inna muzyka dla każdego ziarna. */
+    private fun music(seed: Long, seconds: Int): FloatArray {
+        val random = Random(seed)
+        val out = noise(seconds)
+        val length = SAMPLE_RATE / 4
+        for (start in 0 until out.size - 2 * length step length / 2) {
+            val frequency = 350 + random.nextInt(3_500)
+            for (i in 0 until 2 * length) {
+                out[start + i] += (0.2 * exp(-3.0 * i / length) * sin(2 * PI * frequency * i / SAMPLE_RATE)).toFloat()
+            }
+        }
+        return out
+    }
+
+    private fun noise(seconds: Int): FloatArray {
+        val random = Random(7)
+        return FloatArray(seconds * SAMPLE_RATE) { (random.nextGaussian() * 0.0005).toFloat() }
+    }
+
+    /** Baza pracuje na własnych wątkach, więc obok czasu wirtualnego trzeba dać jej chwilę prawdziwego. */
+    private fun TestScope.passUntil(limitMs: Long, isDone: () -> Boolean) {
+        val end = currentTime + limitMs
+        while (!isDone() && currentTime < end) {
+            advanceTimeBy(500)
+            runCurrent()
+            Thread.sleep(1)
+        }
+        assertTrue("nie doczekano się po $limitMs ms", isDone())
+    }
+
+    private val song by lazy { music(seed = 1, seconds = 120) }
+
+    private fun TestScope.learnSide(setup: Setup) {
+        heard = noise(5) + song + noise(30)
+        setup.listener.learn(album, side)
+        passUntil(200_000) { setup.listener.learning.value?.state == LearnState.Learned }
+    }
+
+    @Test
+    fun `nauczona strona jest rozpoznawana od środka i Spotify gra od tego miejsca`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        assertFalse(setup.listener.isMicOn.value)
+
+        heard = song.copyOfRange(70 * SAMPLE_RATE, song.size)
+        val startedAtMs = currentTime
+        setup.listener.listen()
+        assertTrue(setup.listener.isMicOn.value)
+        passUntil(60_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.PLAYING }
+
+        assertNull(setup.listener.listening.value)
+        assertFalse(setup.listener.isMicOn.value)
+        val ui = setup.playback.snapshot().toPlayerUi()!!
+        assertEquals("Utwór 2", ui.trackTitle)
+        val needleMs = 10_000 + currentTime - startedAtMs
+        assertEquals(needleMs.toDouble(), ui.positionMs.toDouble(), 3_000.0)
+    }
+
+    @Test
+    fun `nieznana płyta nie uruchamia Spotify`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        heard = music(seed = 2, seconds = 90)
+        setup.listener.listen()
+        passUntil(90_000) { setup.listener.listening.value == ListenUi.Unknown }
+        assertFalse("play" in setup.player.calls)
+        assertFalse(setup.listener.isMicOn.value)
+    }
+
+    @Test
+    fun `nauka ucisza Spotify, a zatrzymana nic nie zapisuje`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        setup.playback.play(PlayRequest(album, plan.sides, sideIndex = 0))
+        passUntil(20_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.PLAYING }
+
+        heard = song
+        setup.listener.learn(album, side)
+        passUntil(60_000) { setup.listener.learning.value?.state is LearnState.Learning }
+        assertTrue("pause" in setup.player.calls)
+        setup.listener.stop()
+        passUntil(5_000) { !setup.listener.isMicOn.value }
+        assertNull(setup.listener.learning.value)
+        assertTrue(library.records.first().single().learned.isEmpty())
+    }
+
+    @Test
+    fun `nowa nauka zastępuje poprzednią bez wyłączania mikrofonu na ekranie`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        heard = song
+        setup.listener.learn(album, side)
+        passUntil(30_000) { setup.listener.learning.value?.state is LearnState.Learning }
+        setup.listener.listen()
+        assertNull(setup.listener.learning.value)
+        repeat(20) {
+            advanceTimeBy(100)
+            runCurrent()
+            assertTrue(setup.listener.isMicOn.value)
+        }
+        assertEquals(null, setup.listener.learning.value)
+    }
+
+    @Test
+    fun `brak zgody i zajęty mikrofon są pokazane`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        hasPermission = false
+        setup.listener.listen()
+        assertEquals(ListenUi.Failed(MicProblem.DENIED), setup.listener.listening.value)
+        assertFalse(setup.listener.isMicOn.value)
+
+        hasPermission = true
+        isMicBusy = true
+        setup.listener.learn(album, side)
+        passUntil(20_000) { setup.listener.learning.value?.state == LearnState.Failed(MicProblem.BUSY) }
+        assertNull(setup.listener.listening.value)
+        assertFalse(setup.listener.isMicOn.value)
+    }
+
+    private companion object {
+        const val CHUNK = SAMPLE_RATE / 4
+    }
+}

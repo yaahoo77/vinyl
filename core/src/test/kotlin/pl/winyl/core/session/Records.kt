@@ -71,8 +71,14 @@ internal class Fixture(saved: SavedVolume? = null) {
 
     fun advance(ms: Long) = time.advance(ms)
 
-    fun startSide(index: Int = 0, trackIndex: Int = 0, positionMs: Long = 0, deviceId: String = PHONE) {
-        runner.start(side(index, deviceId), QUIET, trackIndex, positionMs)
+    fun startSide(
+        index: Int = 0,
+        trackIndex: Int = 0,
+        positionMs: Long = 0,
+        deviceId: String = PHONE,
+        movingSinceMs: Long? = null,
+    ) {
+        runner.start(side(index, deviceId), QUIET, trackIndex, positionMs, movingSinceMs)
     }
 
     /** Strona gra od kilku sekund i nic nie jest w toku. */

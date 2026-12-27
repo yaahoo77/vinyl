@@ -103,7 +103,7 @@ private fun Albums(albums: List<AlbumItem>, onAdd: () -> Unit, onAlbum: (String)
         Message("Nie masz jeszcze żadnej płyty.") { PrimaryButton("Dodaj płytę", onAdd) }
     } else {
         LazyColumn(contentPadding = listPadding) {
-            items(albums) { album -> AlbumRow(album, listOf(album.artist, countsText(album)), onAlbum) }
+            items(albums) { album -> AlbumRow(album, album.artist, onAlbum) }
         }
     }
 }
@@ -126,9 +126,7 @@ private fun Artists(
         selected != null && selectedAlbums != null -> Column {
             BackHeader(selected, onBack = { onArtist(null) })
             LazyColumn(contentPadding = listPadding) {
-                items(selectedAlbums) { album ->
-                    AlbumRow(album, listOfNotNull(album.year, countsText(album)), onAlbum)
-                }
+                items(selectedAlbums) { album -> AlbumRow(album, album.year, onAlbum) }
             }
         }
         else -> LazyColumn(state = artistsPosition, contentPadding = listPadding) {
@@ -164,8 +162,12 @@ private fun History(history: List<HistoryItem>, onAlbum: (String) -> Unit) {
 }
 
 @Composable
-private fun AlbumRow(album: AlbumItem, lines: List<String>, onAlbum: (String) -> Unit) {
-    CoverRow(album.coverUrl, album.title, lines, onClick = { onAlbum(album.id) })
+private fun AlbumRow(album: AlbumItem, firstLine: String?, onAlbum: (String) -> Unit) {
+    val counts = "${sidesText(album.sideCount)}, ${playsText(album.playCount)}"
+    CoverRow(
+        coverUrl = album.coverUrl,
+        title = album.title,
+        lines = listOfNotNull(firstLine, counts, learnedText(album)),
+        onClick = { onAlbum(album.id) },
+    )
 }
-
-private fun countsText(album: AlbumItem) = "${sidesText(album.sideCount)}, ${playsText(album.playCount)}"

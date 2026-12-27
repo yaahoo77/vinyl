@@ -16,7 +16,7 @@ import pl.winyl.playback.PlaybackSnapshot
 import pl.winyl.playback.PlaybackState
 import pl.winyl.playback.toPlayerUi
 
-class PlayerModel(graph: Graph) : ViewModel() {
+class PlayerModel(private val graph: Graph) : ViewModel() {
     val playback = graph.playback
 
     val login: StateFlow<LoginUi> = graph.login.state
@@ -26,8 +26,8 @@ class PlayerModel(graph: Graph) : ViewModel() {
         playerUi(snapshot, records, login)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playback.snapshot().toPlayerUi())
 
-    /** Wybór, który czeka na odpowiedź o powiadomieniach; tu przeżyje obrót ekranu. */
-    var awaitingPermission: PlayRequest? = null
+    /** Czeka na odpowiedź o zgody; tu przeżyje obrót ekranu. */
+    var awaitingPermission: (() -> Unit)? = null
 
     val albumId: String?
         get() = when (val state = playback.state.value) {
@@ -39,6 +39,8 @@ class PlayerModel(graph: Graph) : ViewModel() {
 
     /** [onShown] dopiero wtedy, gdy odtwarzacz ma co pokazać: pusty sam się zamyka. */
     fun play(request: PlayRequest, onShown: () -> Unit) {
+        // Spotify zepsułoby naukę, a rozpoznawanie jest już niepotrzebne.
+        graph.listener.stop()
         playback.play(request)
         viewModelScope.launch {
             ui.first { it != null }

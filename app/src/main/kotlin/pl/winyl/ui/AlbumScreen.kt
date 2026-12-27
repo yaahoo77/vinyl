@@ -41,7 +41,7 @@ import pl.winyl.core.Album
 import pl.winyl.core.Side
 import pl.winyl.core.Track
 
-/** Powyżej tej skali czcionki nagłówek strony i przycisk nie mieszczą się w jednym wierszu. */
+/** Powyżej tej skali czcionki tytuł strony i przyciski nie mieszczą się w jednym wierszu. */
 private const val STACKED_FONT_SCALE = 1.3f
 
 @Composable
@@ -49,6 +49,8 @@ fun AlbumScreen(
     ui: AlbumUi?,
     onBack: () -> Unit,
     onPlay: (sideIndex: Int, trackIndex: Int) -> Unit,
+    onLearn: (sideIndex: Int) -> Unit,
+    onBoundaries: (sideIndex: Int) -> Unit,
     onEditSides: () -> Unit,
     onDelete: () -> Unit,
     onOpenInSpotify: () -> Unit,
@@ -66,7 +68,16 @@ fun AlbumScreen(
             ) {
                 item { AlbumSummaryHeader(ui.album, ui.playCount) }
                 ui.sides.forEachIndexed { sideIndex, side ->
-                    item { SideHeader(side, isPrimary = sideIndex == 0, onPlay = { onPlay(sideIndex, 0) }) }
+                    item {
+                        SideHeader(
+                            side = side,
+                            isPrimary = sideIndex == 0,
+                            isLearned = side.letter in ui.learnedSides,
+                            onPlay = { onPlay(sideIndex, 0) },
+                            onLearn = { onLearn(sideIndex) },
+                            onBoundaries = { onBoundaries(sideIndex) },
+                        )
+                    }
                     itemsIndexed(side.tracks) { trackIndex, track ->
                         TrackRow(
                             track = track,
@@ -93,7 +104,7 @@ fun AlbumScreen(
     if (ui != null && isConfirmingDelete) {
         ConfirmDialog(
             title = "Usunąć płytę?",
-            text = "„${ui.album.title}” zniknie z kolekcji razem z historią odsłuchów tej płyty.",
+            text = "„${ui.album.title}” zniknie z kolekcji razem z historią odsłuchów i nauką tej płyty.",
             confirmText = "Usuń",
             onConfirm = onDelete,
             onDismiss = { isConfirmingDelete = false },
@@ -135,27 +146,47 @@ private fun AlbumSummaryHeader(album: Album, playCount: Int) {
 }
 
 @Composable
-private fun SideHeader(side: Side, isPrimary: Boolean, onPlay: () -> Unit) {
-    val modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
-    if (LocalDensity.current.fontScale > STACKED_FONT_SCALE) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SideTitle(side)
-            PlaySideButton(isPrimary, onPlay)
-        }
-    } else {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            SideTitle(side, Modifier.weight(1f))
-            PlaySideButton(isPrimary, onPlay)
+private fun SideHeader(
+    side: Side,
+    isPrimary: Boolean,
+    isLearned: Boolean,
+    onPlay: () -> Unit,
+    onLearn: () -> Unit,
+    onBoundaries: () -> Unit,
+) {
+    val title = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp)
+    // Tekst przycisku ma 12 dp własnego odstępu, więc z 4 dp stoi równo z tytułem strony.
+    val actions = Modifier.padding(horizontal = 4.dp)
+    Column {
+        if (LocalDensity.current.fontScale > STACKED_FONT_SCALE) {
+            Column(title, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SideTitle(side, isLearned)
+                PlaySideButton(isPrimary, onPlay)
+            }
+            Column(actions) { LearnButtons(isLearned, onLearn, onBoundaries) }
+        } else {
+            Row(title, verticalAlignment = Alignment.CenterVertically) {
+                SideTitle(side, isLearned, Modifier.weight(1f))
+                PlaySideButton(isPrimary, onPlay)
+            }
+            Row(actions) { LearnButtons(isLearned, onLearn, onBoundaries) }
         }
     }
 }
 
 @Composable
-private fun SideTitle(side: Side, modifier: Modifier = Modifier) {
+private fun LearnButtons(isLearned: Boolean, onLearn: () -> Unit, onBoundaries: () -> Unit) {
+    val style = MaterialTheme.typography.titleSmall
+    QuietButton(if (isLearned) "Naucz ponownie" else "Naucz", onLearn, textStyle = style)
+    if (isLearned) QuietButton("Popraw początki", onBoundaries, textStyle = style)
+}
+
+@Composable
+private fun SideTitle(side: Side, isLearned: Boolean, modifier: Modifier = Modifier) {
     Column(modifier) {
         SectionTitle("Strona ${side.letter}")
         Text(
-            text = timeText(side.durationMs),
+            text = "${if (isLearned) "Nauczona" else "Bez nauki"}, ${timeText(side.durationMs)}",
             color = WinylColors.TextSecondary,
             style = MaterialTheme.typography.bodyMedium,
         )

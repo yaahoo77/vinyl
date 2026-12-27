@@ -14,6 +14,8 @@ internal sealed interface SessionEvent {
         val trackIndex: Int,
         val positionMs: Long,
         val volumePercent: Int,
+        /** Kiedy płyta była w podanym miejscu, jeśli kręci się dalej; null, gdy start nie ma jej doganiać. */
+        val movingSinceMs: Long? = null,
     ) : SessionEvent
 
     /** Nowa głośność na resztę sesji. */

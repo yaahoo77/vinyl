@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun StartScreen(
     ui: StartUi?,
+    onListen: () -> Unit,
     onLogin: () -> Unit,
     onSettings: () -> Unit,
     onAdd: () -> Unit,
@@ -59,7 +61,13 @@ fun StartScreen(
                 ui.albums.isEmpty() -> Message("Nie masz jeszcze żadnej płyty.") {
                     PrimaryButton("Dodaj pierwszą płytę", onAdd, Modifier.fillMaxWidth())
                 }
-                else -> PrimaryButton("Wybierz płytę", onCollection, Modifier.fillMaxWidth().padding(16.dp))
+                ui.canListen -> PrimaryButton(
+                    text = "Słuchaj",
+                    onClick = onListen,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 72.dp),
+                    textStyle = MaterialTheme.typography.titleLarge,
+                )
+                else -> ManualChoice(onCollection)
             }
             AlbumShelf("Ostatnio grane", ui.recent, onAlbum)
             AlbumShelf("Twoje płyty", ui.albums, onAlbum)
@@ -74,6 +82,18 @@ private fun LoginPrompt(login: LoginUi, onLogin: () -> Unit) {
         if (login.problem != null) {
             Text(problemText(login.problem), style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+@Composable
+private fun ManualChoice(onCollection: () -> Unit) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        PrimaryButton("Wybierz płytę", onCollection, Modifier.fillMaxWidth())
+        Text(
+            text = "Gdy nauczysz aplikację strony płyty, rozpozna ją sama. Naukę zaczniesz na ekranie płyty.",
+            color = WinylColors.TextSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

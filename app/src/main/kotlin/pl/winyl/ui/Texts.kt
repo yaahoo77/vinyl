@@ -31,6 +31,26 @@ internal fun statusText(ui: PlayerUi): String = when (ui.status) {
     PlayerStatus.FAILED -> problemText(ui.problem ?: Problem.Other(null))
 }
 
+/** Null, gdy nie ma o czym mówić. */
+internal fun backupText(backup: BackupUi): String? = when (backup) {
+    BackupUi.Idle -> null
+    BackupUi.Working -> "Przetwarzam plik."
+    is BackupUi.Exported -> "Zapisano ${savedAlbumsText(backup.albumCount)}."
+    is BackupUi.Imported -> "Wczytano ${savedAlbumsText(backup.albumCount)}."
+    BackupUi.FileFailed -> "Nie udało się zapisać albo odczytać pliku."
+    BackupUi.Damaged -> "To nie jest kopia kolekcji albo plik jest uszkodzony. Kolekcja się nie zmieniła."
+}
+
+internal fun learnedText(album: AlbumItem): String {
+    val learned = album.learnedSides
+    return when {
+        learned.isEmpty() -> "Bez nauki"
+        learned.size >= album.sideCount -> "Nauczona"
+        learned.size == 1 -> "Nauczona strona: ${learned.single()}"
+        else -> "Nauczone strony: ${learned.joinToString(", ")}"
+    }
+}
+
 internal fun playsText(count: Int) = counted(count, "odsłuch", "odsłuchy", "odsłuchów")
 
 internal fun sidesText(count: Int) = counted(count, "strona", "strony", "stron")
@@ -38,6 +58,8 @@ internal fun sidesText(count: Int) = counted(count, "strona", "strony", "stron")
 internal fun tracksText(count: Int) = counted(count, "utwór", "utwory", "utworów")
 
 internal fun albumsText(count: Int) = counted(count, "płyta", "płyty", "płyt")
+
+private fun savedAlbumsText(count: Int) = counted(count, "płytę", "płyty", "płyt")
 
 private fun counted(count: Int, one: String, few: String, many: String): String {
     val noun = when {
@@ -56,6 +78,9 @@ internal fun timeText(ms: Long): String {
     val tail = twoDigits(seconds % 60)
     return if (hours > 0) "$hours:${twoDigits(minutes)}:$tail" else "$minutes:$tail"
 }
+
+/** Zaokrągla do pełnych minut. */
+internal fun aboutMinutesText(ms: Long) = "ok. ${((ms + 30_000) / 60_000).coerceAtLeast(1)} min"
 
 internal fun playedAtText(playedAtMs: Long, now: ZonedDateTime = ZonedDateTime.now()): String {
     val playedAt = Instant.ofEpochMilli(playedAtMs).atZone(now.zone)

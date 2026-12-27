@@ -4,9 +4,14 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +34,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import pl.winyl.Graph
 import pl.winyl.playback.PlayRequest
 
@@ -39,6 +46,9 @@ private const val ALBUM = "album/{id}"
 private const val SIDES = "sides/{id}"
 private const val PLAYER = "player"
 private const val SETTINGS = "settings"
+private const val LISTEN = "listen"
+private const val LEARN = "learn/{id}/{side}"
+private const val BOUNDARIES = "boundaries/{id}/{side}"
 private const val FADE_MS = 150
 
 private val Tab.route: String
@@ -61,14 +71,37 @@ fun Navigation(graph: Graph) {
 
     val login = { graph.login.start(context) }
     val openPlayer = { nav.navigate(PLAYER) { launchSingleTop = true } }
-    val play = rememberPlay(player, openPlayer)
+    val withPermission = rememberPermissions(player)
+    val play = { request: PlayRequest -> withPermission(emptyList()) { player.play(request, openPlayer) } }
+    val openListen = { nav.navigate(LISTEN) { launchSingleTop = true } }
+    val listen = {
+        withPermission(listOf(Manifest.permission.RECORD_AUDIO)) {
+            graph.listener.listen()
+            openListen()
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (tab != null) {
                 Column {
-                    playerUi?.let { MiniPlayer(it, openPlayer, player.playback::pause, player.playback::resume) }
+                    val isMicOn by graph.listener.isMicOn.collectAsStateWithLifecycle()
+                    val learning by graph.listener.learning.collectAsStateWithLifecycle()
+                    if (isMicOn) {
+                        val openMic = {
+                            learning?.let { nav.open("learn/${it.album.id}/${it.side.letter}") } ?: openListen()
+                        }
+                        MicBar(
+                            title = learning?.album?.title ?: "Słucham płyty",
+                            details = learning?.let { "Uczę się strony ${it.side.letter}" } ?: "Rozpoznaję",
+                            onOpen = openMic,
+                            // Przypadkowe dotknięcie nie może skasować kilkunastu minut nauki: potwierdza się ją na ekranie.
+                            onStop = { if (learning != null) openMic() else graph.listener.stop() },
+                        )
+                    } else {
+                        playerUi?.let { MiniPlayer(it, openPlayer, player.playback::pause, player.playback::resume) }
+                    }
                     BottomBar(tab, nav::openTab)
                 }
             }
@@ -85,6 +118,7 @@ fun Navigation(graph: Graph) {
                 val ui by library.start.collectAsStateWithLifecycle()
                 StartScreen(
                     ui = ui,
+                    onListen = listen,
                     onLogin = login,
                     onSettings = { nav.open(SETTINGS) },
                     onAdd = { nav.openTab(Tab.ADD) },
@@ -118,6 +152,8 @@ fun Navigation(graph: Graph) {
                     ui = ui,
                     onBack = nav::back,
                     onPlay = { side, track -> library.request(id, side, track)?.let(play) },
+                    onLearn = { side -> ui?.sides?.get(side)?.let { nav.open("learn/$id/${it.letter}") } },
+                    onBoundaries = { side -> ui?.sides?.get(side)?.let { nav.open("boundaries/$id/${it.letter}") } },
                     onEditSides = { nav.open("sides/$id") },
                     onDelete = {
                         nav.back()
@@ -145,6 +181,83 @@ fun Navigation(graph: Graph) {
                     onLogin = login,
                 )
             }
+            composable(LISTEN) {
+                val ui by graph.listener.listening.collectAsStateWithLifecycle()
+                val stop = {
+                    graph.listener.stop()
+                    nav.back()
+                }
+                // Najpierw zamknięcie, bo inaczej powrót na Start odtworzyłby ten ekran razem z nim.
+                val leaveTo = { tab: Tab ->
+                    graph.listener.stop()
+                    nav.popBackStack(LISTEN, inclusive = true)
+                    nav.openTab(tab)
+                }
+                BackHandler(onBack = stop)
+                val shown = ui
+                if (shown == null) {
+                    // Rozpoznana płyta za chwilę zacznie grać; bez niej nie ma tu czego pokazać.
+                    LaunchedEffect(Unit) {
+                        withTimeoutOrNull(1_000) { player.ui.first { it != null } }?.let {
+                            nav.navigate(PLAYER) { popUpTo(LISTEN) { inclusive = true } }
+                        } ?: nav.popBackStack(LISTEN, inclusive = true)
+                    }
+                } else {
+                    ListenScreen(
+                        ui = shown,
+                        onStop = stop,
+                        onAgain = listen,
+                        onAdd = { leaveTo(Tab.ADD) },
+                        onCollection = { leaveTo(Tab.COLLECTION) },
+                        onAlbum = { id ->
+                            graph.listener.stop()
+                            nav.navigate("album/$id") { popUpTo(LISTEN) { inclusive = true } }
+                        },
+                        onOpenAppSettings = context::openAppSettings,
+                    )
+                }
+            }
+            composable(LEARN) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                val side = entry.arguments?.getString("side").orEmpty().first()
+                val model = viewModel { LearnModel(graph, id, side) }
+                val ui by model.ui.collectAsStateWithLifecycle()
+                val close = {
+                    model.close()
+                    nav.back()
+                }
+                BackHandler(onBack = close)
+                ui?.let { learn ->
+                    LearnScreen(
+                        ui = learn,
+                        onBack = close,
+                        onStart = { withPermission(listOf(Manifest.permission.RECORD_AUDIO), model::start) },
+                        onFinish = model::finishSide,
+                        onCancel = model::cancel,
+                        onNextSide = {
+                            model.close()
+                            nav.navigate("learn/$id/${learn.nextSide}") { popUpTo(LEARN) { inclusive = true } }
+                        },
+                        onBoundaries = { nav.open("boundaries/$id/$side") },
+                        onOpenAppSettings = context::openAppSettings,
+                    )
+                }
+            }
+            composable(BOUNDARIES) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                val side = entry.arguments?.getString("side").orEmpty().first()
+                val model = viewModel { BoundariesModel(graph, id, side) }
+                val ui by model.ui.collectAsStateWithLifecycle()
+                ui?.let {
+                    BoundariesScreen(
+                        ui = it,
+                        onBack = nav::back,
+                        onMove = model::move,
+                        onReset = model::reset,
+                        onSave = { model.save(nav::back) },
+                    )
+                }
+            }
             composable(PLAYER) {
                 val ui = playerUi
                 if (ui == null) {
@@ -167,6 +280,12 @@ fun Navigation(graph: Graph) {
             composable(SETTINGS) {
                 val model = viewModel { SettingsModel(graph) }
                 val ui by model.ui.collectAsStateWithLifecycle()
+                val saveFile = rememberLauncherForActivityResult(CreateDocument("application/zip")) { file ->
+                    file?.let(model::exportTo)
+                }
+                val openFile = rememberLauncherForActivityResult(OpenDocument()) { file ->
+                    file?.let(model::importFrom)
+                }
                 ui?.let {
                     SettingsScreen(
                         ui = it,
@@ -176,6 +295,9 @@ fun Navigation(graph: Graph) {
                         onDevice = model::setDevice,
                         onRefreshDevices = model::refreshDevices,
                         onVolume = model::setVolume,
+                        onExport = { saveFile.launch("winyl-kolekcja.zip") },
+                        // Część menedżerów plików podaje dla ZIP ogólny typ.
+                        onImport = { openFile.launch(arrayOf("application/zip", "application/octet-stream")) },
                     )
                 }
             }
@@ -183,17 +305,20 @@ fun Navigation(graph: Graph) {
     }
 }
 
-/** Bez zgody na powiadomienia słuchanie też działa, tylko bez przycisku Stop w powiadomieniu. */
+/**
+ * Pyta o zgody (zawsze także o powiadomienia, bo w nich jest przycisk Stop) i niezależnie od odpowiedzi woła akcję:
+ * o tym, że czegoś brakuje, mówi dopiero ekran.
+ */
 @Composable
-private fun rememberPlay(player: PlayerModel, openPlayer: () -> Unit): (PlayRequest) -> Unit {
-    if (Build.VERSION.SDK_INT < 33) return { player.play(it, openPlayer) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        player.awaitingPermission?.let { player.play(it, openPlayer) }
+private fun rememberPermissions(player: PlayerModel): (needed: List<String>, action: () -> Unit) -> Unit {
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        player.awaitingPermission?.invoke()
         player.awaitingPermission = null
     }
-    return { request ->
-        player.awaitingPermission = request
-        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    return { needed, action ->
+        val notifications = listOf(Manifest.permission.POST_NOTIFICATIONS).filter { Build.VERSION.SDK_INT >= 33 }
+        player.awaitingPermission = action
+        request.launch((needed + notifications).toTypedArray())
     }
 }
 
@@ -223,4 +348,8 @@ private fun Context.openInSpotify(albumId: String) {
     } catch (_: ActivityNotFoundException) {
         // Bez Spotify i bez przeglądarki nie ma czym otworzyć adresu.
     }
+}
+
+private fun Context.openAppSettings() {
+    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 }

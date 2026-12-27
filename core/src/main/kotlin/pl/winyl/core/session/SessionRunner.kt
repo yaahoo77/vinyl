@@ -47,9 +47,20 @@ class SessionRunner(
         scope.launch { processEvents() }
     }
 
-    /** Puszcza stronę od wybranego miejsca do jej końca. [volumePercent] to głośność na czas sesji. */
-    fun start(selection: Selection, volumePercent: Int, trackIndex: Int = 0, positionMs: Long = 0) {
-        events.trySend(SessionEvent.Start(selection, trackIndex, positionMs, volumePercent))
+    /**
+     * Puszcza stronę od wybranego miejsca do jej końca. [volumePercent] to głośność na czas sesji.
+     *
+     * [movingSinceMs] podaje, kiedy (według [nowMs]) płyta była w tym miejscu, jeśli gra dalej na gramofonie: Spotify
+     * ruszy wtedy stamtąd, gdzie płyta będzie w chwili startu, a gdy strona zdąży się skończyć, nie ruszy wcale.
+     */
+    fun start(
+        selection: Selection,
+        volumePercent: Int,
+        trackIndex: Int = 0,
+        positionMs: Long = 0,
+        movingSinceMs: Long? = null,
+    ) {
+        events.trySend(SessionEvent.Start(selection, trackIndex, positionMs, volumePercent, movingSinceMs))
     }
 
     /** Zmienia głośność trwającej sesji. Po niej i tak wraca głośność sprzed sesji. */

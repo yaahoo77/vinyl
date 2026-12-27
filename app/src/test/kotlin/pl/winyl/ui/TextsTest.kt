@@ -3,6 +3,7 @@ package pl.winyl.ui
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +27,33 @@ class TextsTest {
         assertEquals(listOf("1 strona", "2 strony", "6 stron"), listOf(1, 2, 6).map(::sidesText))
         assertEquals(listOf("1 utwór", "3 utwory", "11 utworów"), listOf(1, 3, 11).map(::tracksText))
         assertEquals(listOf("1 płyta", "4 płyty", "10 płyt"), listOf(1, 4, 10).map(::albumsText))
+    }
+
+    @Test
+    fun `stan nauki płyty wymienia strony tylko przy częściowej nauce`() {
+        fun text(sideCount: Int, vararg learned: Char) =
+            learnedText(Mocks.albums[0].copy(sideCount = sideCount, learnedSides = learned.toList()))
+
+        assertEquals("Bez nauki", text(2))
+        assertEquals("Nauczona strona: B", text(2, 'B'))
+        assertEquals("Nauczone strony: A, C", text(4, 'A', 'C'))
+        assertEquals("Nauczona", text(2, 'A', 'B'))
+        assertEquals("Nauczona", text(1, 'A'))
+    }
+
+    @Test
+    fun `wynik kopii odmienia liczbę płyt`() {
+        assertNull(backupText(BackupUi.Idle))
+        assertEquals("Zapisano 1 płytę.", backupText(BackupUi.Exported(1)))
+        assertEquals("Zapisano 5 płyt.", backupText(BackupUi.Exported(5)))
+        assertEquals("Wczytano 3 płyty.", backupText(BackupUi.Imported(3)))
+    }
+
+    @Test
+    fun `długość nauki jest w pełnych minutach`() {
+        assertEquals("ok. 1 min", aboutMinutesText(10_000))
+        assertEquals("ok. 21 min", aboutMinutesText(21 * 60_000L + 29_000))
+        assertEquals("ok. 22 min", aboutMinutesText(21 * 60_000L + 30_000))
     }
 
     @Test

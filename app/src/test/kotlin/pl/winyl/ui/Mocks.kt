@@ -69,15 +69,15 @@ internal object Mocks {
     /** Strona A ma ponad 30 minut. */
     val longSidePlan = SidePlan(longAlbum.tracks, listOf('A', 'A', 'A', 'B', 'B', 'B'))
 
-    val albumUi = AlbumUi(album, plan.sides, playCount = 5, playingUri = null)
+    val albumUi = AlbumUi(album, plan.sides, playCount = 5, playingUri = null, learnedSides = setOf('A'))
 
     val albums = listOf(
-        AlbumItem("ogrod", "Ogród na dachu", "Kwartet Latarników", "1983", COVERS + "ogrod", 2, 1),
-        AlbumItem("latarnie", "Latarnie", "Kwartet Latarników", "1986", COVERS + "latarnie", 4, 0),
-        AlbumItem("mgla", "Mgła nad stawem", "Mirosz Zagajny", null, null, 2, 12),
-        AlbumItem("koncerty", longAlbum.title, longAlbum.artist, "1975", COVERS + "koncerty", 2, 22),
-        AlbumItem("semafor", album.title, album.artist, "1978", COVERS + "semafor", 2, 5),
-        AlbumItem("piwnica", "Piwnica", "Zespół Nocny Skład", "1991", COVERS + "piwnica", 1, 3),
+        AlbumItem("ogrod", "Ogród na dachu", "Kwartet Latarników", "1983", COVERS + "ogrod", 2, 1, listOf('A', 'B')),
+        AlbumItem("latarnie", "Latarnie", "Kwartet Latarników", "1986", COVERS + "latarnie", 4, 0, listOf('A', 'C')),
+        AlbumItem("mgla", "Mgła nad stawem", "Mirosz Zagajny", null, null, 2, 12, emptyList()),
+        AlbumItem("koncerty", longAlbum.title, longAlbum.artist, "1975", COVERS + "koncerty", 2, 22, listOf('B')),
+        AlbumItem("semafor", album.title, album.artist, "1978", COVERS + "semafor", 2, 5, listOf('A')),
+        AlbumItem("piwnica", "Piwnica", "Zespół Nocny Skład", "1991", COVERS + "piwnica", 1, 3, emptyList()),
     )
 
     val history: List<HistoryItem>
@@ -115,6 +115,31 @@ internal object Mocks {
         status = PlayerStatus.PLAYING,
     )
 
+    val sideOnly = ListenUi.SideOnly(album.id, album.title, album.artist, album.coverUrl, side = 'B')
+
+    val learn = LearnUi(
+        title = album.title,
+        artist = album.artist,
+        coverUrl = album.coverUrl,
+        side = 'A',
+        expectedMs = plan.sides[0].durationMs,
+        state = LearnState.Ready,
+        nextSide = 'B',
+    )
+
+    /** Pierwszy utwór nie może zacząć się wcześniej, a trzeci stoi 3 s od dolnej granicy. */
+    val boundaries = BoundariesUi(
+        title = album.title,
+        side = 'A',
+        tracks = listOf(
+            BoundaryItem("Peron czwarty", startMs = 0, minMs = 0, maxMs = 267_000),
+            BoundaryItem("Zaspany konduktor", startMs = 268_000, minMs = 1_000, maxMs = 489_000),
+            BoundaryItem("Kawa z termosu", startMs = 490_000, minMs = 487_000, maxMs = 668_000),
+            BoundaryItem("Bocznica", startMs = 669_000, minMs = 491_000, maxMs = 1_034_000),
+            BoundaryItem("Szron na szybie", startMs = 1_035_000, minMs = 670_000, maxMs = 1_321_000),
+        ),
+    )
+
     val settings = SettingsUi(
         login = LoginUi(isLoggedIn = true),
         selectedDevice = null,
@@ -122,6 +147,7 @@ internal object Mocks {
         isLoadingDevices = false,
         devicesProblem = null,
         volumePercent = 30,
+        backup = BackupUi.Idle,
     )
 
     /** Jednolite kolory zamiast okładek, żeby testy nie potrzebowały sieci. */

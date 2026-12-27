@@ -1,19 +1,15 @@
 package pl.winyl.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -144,23 +139,8 @@ private fun TrackDetails(ui: PlayerUi, login: LoginUi) {
             color = WinylColors.TextSecondary,
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (!ui.status.isOver) Progress(ui.positionMs, ui.durationMs, Modifier.padding(top = 16.dp))
+        if (!ui.status.isOver) TimeProgress(ui.positionMs, ui.durationMs, Modifier.padding(top = 16.dp))
         Status(ui, login, Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-private fun Progress(positionMs: Long, durationMs: Long, modifier: Modifier) {
-    val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(WinylColors.Active)) {
-            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(WinylColors.Text))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf(positionMs, durationMs).forEach { ms ->
-                Text(timeText(ms), color = WinylColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-            }
-        }
     }
 }
 
