@@ -31,20 +31,23 @@ class PlayerModel(private val graph: Graph) : ViewModel() {
     val login: StateFlow<LoginUi> = graph.login.state
         .stateIn(viewModelScope, SharingStarted.Eagerly, LoginUi(isLoggedIn = false))
 
-    val ui: StateFlow<PlayerUi?> = combine(playback.snapshots, graph.library.records, login) { snapshot, records, login ->
-        playerUi(snapshot, records, login)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playback.snapshot().toPlayerUi())
+    val ui: StateFlow<PlayerUi?> = combine(
+        playback.snapshots,
+        graph.library.records,
+        login,
+        graph.listener.following,
+        ::playerUi,
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playback.snapshot().toPlayerUi())
 
     /** Czeka na odpowiedź o zgody; tu przeżyje obrót ekranu. */
     var awaitingPermission: Wish? = null
 
-    val albumId: String?
-        get() = when (val state = playback.state.value) {
-            PlaybackState.Idle -> null
-            is PlaybackState.Preparing -> state.request.album.id
-            is PlaybackState.NotPrepared -> state.request.album.id
-            is PlaybackState.InSession -> state.session.selection?.album?.id
-        }
+    val albumId: String? get() = playback.snapshot().albumId
+
+    fun end() {
+        graph.listener.stop()
+        playback.end()
+    }
 
     /** [onShown] dopiero wtedy, gdy odtwarzacz ma co pokazać: pusty sam się zamyka. */
     fun play(request: PlayRequest, onShown: () -> Unit) {
@@ -58,11 +61,27 @@ class PlayerModel(private val graph: Graph) : ViewModel() {
     }
 }
 
-/** Uzupełnia stan sesji o to, co zmieniło się obok niej: podział na strony i logowanie. */
-internal fun playerUi(snapshot: PlaybackSnapshot, records: List<Record>, login: LoginUi): PlayerUi? {
-    val ui = snapshot.toPlayerUi() ?: return null
+/** Uzupełnia stan sesji o to, co dzieje się obok niej: mikrofon, podział na strony, naukę i logowanie. */
+internal fun playerUi(
+    snapshot: PlaybackSnapshot,
+    records: List<Record>,
+    login: LoginUi,
+    following: FollowUi?,
+): PlayerUi? {
+    val session = snapshot.toPlayerUi() ?: return null
+    val record = records.find { it.album.id == snapshot.albumId }
+    val isLearned = record?.learned.orEmpty().containsKey(session.side)
+    val ui = session.copy(follow = following, canListen = following == null && isLearned)
     if (ui.needsLogin && login.isLoggedIn) return ui.copy(status = PlayerStatus.RECONNECTED, problem = null)
     val finished = (snapshot.state as? PlaybackState.InSession)?.session as? SessionState.SideFinished ?: return ui
-    val record = records.find { it.album.id == finished.selection.album.id } ?: return ui
+    if (record == null) return ui
     return ui.copy(nextSide = record.sides.getOrNull(finished.selection.sideIndex + 1)?.letter)
 }
+
+private val PlaybackSnapshot.albumId: String?
+    get() = when (state) {
+        PlaybackState.Idle -> null
+        is PlaybackState.Preparing -> state.request.album.id
+        is PlaybackState.NotPrepared -> state.request.album.id
+        is PlaybackState.InSession -> state.session.selection?.album?.id
+    }

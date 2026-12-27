@@ -1,6 +1,7 @@
 package pl.winyl.core.listening
 
 import kotlin.math.abs
+import kotlin.math.roundToLong
 import pl.winyl.core.audio.Fingerprinter
 import pl.winyl.core.audio.Gap
 import pl.winyl.core.audio.SAMPLE_RATE
@@ -113,6 +114,17 @@ fun placeOnSide(learnedMs: Long, trackStartsMs: List<Long>, durationsMs: List<Lo
     if (index < 0) return TrackPosition(0, 0)
     val positionMs = (learnedMs - trackStartsMs[index]) * spotifyPace(trackStartsMs, durationsMs)
     return TrackPosition(index, positionMs.toLong().coerceAtMost(durationsMs[index]))
+}
+
+/**
+ * Odwrotność [placeOnSide]: w którym miejscu nauki byłaby igła, gdyby grała to, co Spotify. Końcówki utworu, której
+ * na płycie nie ma, bo zaczyna się tam już następny, odpowiada ostatnia chwila przed tym następnym.
+ */
+fun lessonPlace(place: TrackPosition, trackStartsMs: List<Long>, durationsMs: List<Long>): Long {
+    require(place.trackIndex in trackStartsMs.indices && trackStartsMs.size == durationsMs.size)
+    val learnedMs = trackStartsMs[place.trackIndex] + place.positionMs / spotifyPace(trackStartsMs, durationsMs)
+    val nextStartMs = trackStartsMs.getOrNull(place.trackIndex + 1) ?: return learnedMs.roundToLong()
+    return learnedMs.roundToLong().coerceAtMost(nextStartMs - 1).coerceAtLeast(trackStartsMs[place.trackIndex])
 }
 
 /**

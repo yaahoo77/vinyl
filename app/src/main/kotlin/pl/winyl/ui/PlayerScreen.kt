@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +43,9 @@ fun PlayerScreen(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onEnd: () -> Unit,
+    onSync: () -> Unit,
+    onWrongRecord: () -> Unit,
+    onAdd: () -> Unit,
     onNextSide: () -> Unit,
     onRetry: () -> Unit,
     onLogin: () -> Unit,
@@ -54,7 +59,8 @@ fun PlayerScreen(
             Box(Modifier.verticalScroll(rememberScrollState())) {
                 CoverWithDetails(viewportHeight, ui.coverUrl) {
                     TrackDetails(ui, login)
-                    Controls(ui, login, onPause, onResume, onEnd, onNextSide, onRetry, onLogin)
+                    MainControl(ui, login, onPause, onResume, onAdd, onNextSide, onRetry, onLogin)
+                    RecordActions(ui, onSync, onWrongRecord, onEnd)
                 }
             }
         }
@@ -163,30 +169,55 @@ private fun Status(ui: PlayerUi, login: LoginUi, modifier: Modifier) {
 }
 
 @Composable
-private fun Controls(
+private fun MainControl(
     ui: PlayerUi,
     login: LoginUi,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    onEnd: () -> Unit,
+    onAdd: () -> Unit,
     onNextSide: () -> Unit,
     onRetry: () -> Unit,
     onLogin: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 72.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.heightIn(min = 72.dp), contentAlignment = Alignment.Center) {
-            when {
-                ui.status.isOver -> OverAction(ui, login, onNextSide, onRetry, onLogin)
-                ui.status == PlayerStatus.PLAYING || ui.status == PlayerStatus.PAUSED ->
-                    PlayPauseButton(ui.status == PlayerStatus.PAUSED, onPause, onResume, size = 72.dp)
-                // Przed startem nie ma jeszcze czego wstrzymać.
-                else -> LoadingIndicator()
-            }
+        when {
+            ui.isStoppedByProblem || ui.status.isOver && ui.follow == null ->
+                OverAction(ui, login, onNextSide, onRetry, onLogin)
+            ui.canPause -> PlayPauseButton(ui.status == PlayerStatus.PAUSED, onPause, onResume, size = 72.dp)
+            ui.follow == FollowUi.RECORD_UNKNOWN -> PrimaryButton("Dodaj do kolekcji", onAdd)
+            // Czekanie na płytę potrafi trwać kilkanaście minut, więc bez kręcącego się kółka.
+            ui.follow == FollowUi.WAITING || ui.follow == FollowUi.MIC_BUSY -> Icon(
+                painter = painterResource(R.drawable.ic_mic),
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = WinylColors.TextSecondary,
+            )
+            // Przed startem nie ma jeszcze czego wstrzymać.
+            else -> LoadingIndicator()
         }
+    }
+}
+
+@Composable
+private fun RecordActions(ui: PlayerUi, onSync: () -> Unit, onWrongRecord: () -> Unit, onEnd: () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        if (ui.follow != null || ui.canListen) {
+            QuietButton(
+                text = "Zsynchronizuj",
+                onClick = onSync,
+                enabled = when (ui.follow) {
+                    null, FollowUi.TOGETHER, FollowUi.PLACE_UNKNOWN, FollowUi.RECORD_UNKNOWN -> true
+                    else -> false
+                },
+            )
+        }
+        if (ui.follow != null) QuietButton("Zła płyta", onWrongRecord)
         QuietButton("Zakończ", onEnd)
     }
 }

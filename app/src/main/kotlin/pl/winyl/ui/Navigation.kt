@@ -223,6 +223,7 @@ fun Navigation(graph: Graph) {
                 val leaveTo = { tab: Tab ->
                     graph.listener.stop()
                     nav.popBackStack(LISTEN, inclusive = true)
+                    nav.popBackStack(PLAYER, inclusive = true)
                     nav.openTab(tab)
                 }
                 BackHandler(onBack = stop)
@@ -232,7 +233,11 @@ fun Navigation(graph: Graph) {
                     // Rozpoznana płyta za chwilę zacznie grać; bez niej nie ma tu czego pokazać.
                     LaunchedEffect(Unit) {
                         withTimeoutOrNull(1_000) { player.ui.first { it != null } }?.let {
-                            nav.navigate(PLAYER) { popUpTo(LISTEN) { inclusive = true } }
+                            nav.navigate(PLAYER) {
+                                popUpTo(LISTEN) { inclusive = true }
+                                // „Zsynchronizuj” otwiera ten ekran z odtwarzacza, który nadal czeka pod spodem.
+                                launchSingleTop = true
+                            }
                         } ?: nav.popBackStack(LISTEN, inclusive = true)
                     }
                 } else {
@@ -296,13 +301,21 @@ fun Navigation(graph: Graph) {
                 if (ui == null) {
                     LaunchedEffect(Unit) { nav.popBackStack(PLAYER, inclusive = true) }
                 } else {
+                    val leaveTo = { tab: Tab ->
+                        player.end()
+                        nav.popBackStack(PLAYER, inclusive = true)
+                        nav.openTab(tab)
+                    }
                     PlayerScreen(
                         ui = ui,
                         login = loginUi,
                         onClose = nav::back,
                         onPause = player.playback::pause,
                         onResume = player.playback::resume,
-                        onEnd = player.playback::end,
+                        onEnd = player::end,
+                        onSync = { if (ui.follow == null) ask(Wish.Listen) else graph.listener.sync() },
+                        onWrongRecord = { leaveTo(Tab.COLLECTION) },
+                        onAdd = { leaveTo(Tab.ADD) },
                         onNextSide = player.playback::playNextSide,
                         onRetry = player.playback::retry,
                         onLogin = login,

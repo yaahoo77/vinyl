@@ -68,9 +68,10 @@ class Graph(private val app: Application) {
         settings = settings,
         nowMs = SystemClock::elapsedRealtime,
         findRecord = { albumId -> library.records.first().find { it.album.id == albumId } },
-        startService = { SessionService.startForPlayback(app) },
+        // Włączony mikrofon ma już tę usługę, a przy zgaszonym ekranie Android nie pozwoliłby uruchomić jej ponownie.
+        startService = { if (!listener.isMicOn.value) SessionService.start(app) },
     )
-    val listener = Listener(
+    val listener: Listener = Listener(
         scope = scope,
         library = library,
         playback = playback,
@@ -79,11 +80,13 @@ class Graph(private val app: Application) {
             ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         },
         startService = { SessionService.start(app) },
+        nowMs = SystemClock::elapsedRealtime,
     )
 
     /** Bez tokenów nie da się już zatrzymać muzyki ani oddać głośności, więc kasujemy je dopiero po sprzątaniu. */
     fun logout() {
         scope.launch {
+            listener.stop()
             playback.end()
             withTimeoutOrNull(LOGOUT_LIMIT_MS) { playback.isBusy.first { !it } }
             login.logout()

@@ -14,7 +14,7 @@ Sieć Claude nie ma dostępu do `dl.google.com` ani Maven: użytkownik jest w or
 
 1. Android Studio jest zainstalowane, projekt otwarty, Gradle działa na Javie 21 (wbudowana 25 jest za nowa dla Gradle 8.14).
 2. Pliki trafiają do folderu `winyl` przez most. Paczka nie może mieć praw tylko do odczytu, bo Windows je zachowa.
-3. **Nie ruszać myszki użytkownika.** Ustalone: Claude pisze, co kliknąć, a klika on. To zawsze zielony trójkąt przy konfiguracji **Testy i APK**.
+3. **Nie ruszać myszki użytkownika bez pytania.** Ustalone: Claude pisze, co kliknąć, a klika on. To zawsze zielony trójkąt przy konfiguracji **Testy i APK**. Na noc 27.12.2026 pozwolił klikać samemu, tylko w Android Studio; na inne dni zapytać ponownie.
 4. Wyniki czytać z plików, bez ekranu: `*/build/test-results`, `build/screenshots`, `app/build/outputs/apk/release`.
 
 Bez Gradle: `tools/coretest.sh all` w chmurze kompiluje i testuje sam `core`.
@@ -33,9 +33,9 @@ Repozytorium: `yaahoo77/vinyl` na GitHubie, prywatne. Wysyła Claude; folder na 
 
 | Miejsce | Zawartość |
 |---|---|
-| `core` (czysty Kotlin) | `core`: modele i kontrakty; `core.spotify`: logowanie PKCE i Web API; `core.session`: podział na strony i sesja; `core.audio`: odciski, cisza, granice utworów; `core.listening`: nauka strony i rozpoznawanie; `core.archive`: kopia kolekcji (ZIP) |
+| `core` (czysty Kotlin) | `core`: modele i kontrakty; `core.spotify`: logowanie PKCE i Web API; `core.session`: podział na strony i sesja; `core.audio`: odciski, cisza, granice utworów; `core.listening`: nauka strony, rozpoznawanie i pilnowanie płyty (`Follower`); `core.archive`: kopia kolekcji (ZIP) |
 | `app/data` | Room w wersji 2 (`albums`, `tracks` z literą strony, `plays`, `learned_sides`; schematy w `app/schemas`), ustawienia, pamięć głośności, kopia kolekcji |
-| `app/listening` | `Microphone` (AudioRecord bez poprawiania dźwięku), `Listener` (nauka i rozpoznawanie, naraz jedno) |
+| `app/listening` | `Microphone` (AudioRecord bez poprawiania dźwięku), `Listener` (nauka albo słuchanie, naraz jedno), `RecordWatch` (wykonuje decyzje `Follower`) |
 | `app/spotify` | `EncryptedTokenStore` (Keystore, AES/GCM), `Login`, `DeviceFinder` (otwiera Spotify, gdy telefonu nie ma na liście) |
 | `app/playback` | `Playback` (jedyne wejście do sterowania), `PlayerState` (stan dla UI) |
 | `app/SessionService` | jedna usługa na granie i mikrofon (`microphone`, potem `specialUse`), bo z tła nie da się uruchomić drugiej |
@@ -56,7 +56,7 @@ Repozytorium: `yaahoo77/vinyl` na GitHubie, prywatne. Wysyła Claude; folder na 
 
 - Przed włączeniem mikrofonu aplikacja zatrzymuje Spotify (także włączone ręcznie) i przy „Słuchaj” szuka urządzenia, póki ekran jest widoczny: z tła Android nie pozwala otworzyć Spotify.
 - Nauka: muzyka to dźwięk od 6 s. Koniec po 15 s ciszy od 80% strony, wcześniej przerwana po 60 s ciszy. Limit 1,1 × strona + 60 s.
-- Rozpoznawanie: próby po 10, 15, 20… 45 s muzyki. Bez muzyki kończy się po 5 min.
+- Rozpoznawanie: próby po 10, 15, 20… 45 s muzyki. Bez muzyki kończy się po 5 min. Nieznana płyta nie wyłącza mikrofonu: następna próba jest po najbliższej ciszy.
 - Odcisk opisuje stronę płyty, a nie podział na utwory: po zmianie podziału początki utworów są liczone od nowa z zapisanych przerw.
 - Start z rozpoznanego miejsca (`movingSinceMs`) dolicza czas, który minął do wysłania Play, i stałą `SPOTIFY_START_DELAY_MS` = 1000 ms. **Trzeba ją zmierzyć na telefonie.**
 - Progi `MIN_SCORE` i `MIN_ADVANTAGE` w `FingerprintIndex` są ustawione na dźwięku syntetycznym. Na prawdziwych płytach zmierzyć ponownie.
@@ -67,6 +67,16 @@ Znane ograniczenia:
 - Urządzenie nieaktywne trzeba najpierw obudzić przez Play, więc początek gra z pełną głośnością (w symulacji 1-4 s). Do rozważenia po teście na telefonie: najpierw przenieść odtwarzanie bez grania (Transfer Playback, `play=false`).
 - Pamięć głośności ma jeden wpis: ściszenie drugiego urządzenia nadpisuje nieprzywrócony wpis pierwszego.
 - Muzyka włączona ręcznie w ostatnich ok. 17 s strony dostanie jedną pauzę, bo wygląda jak autoodtwarzanie.
+
+### Pilnowanie płyty (etap 3)
+
+- `Follower` (core, bez IO) dostaje dźwięk i miejsce Spotify (`SpotifyPlace`), a zwraca `Play`, `Pause` albo `End`. `RecordWatch` (app) zamienia stan sesji na `SpotifyPlace` i wykonuje akcje przez `Playback`.
+- `Mode.PAUSED` w sesji jest życzeniem, a nie faktem. Czy Spotify naprawdę ucichło, mówi `isSettled`; do tej chwili `RecordWatch` podaje `Changing`.
+- Echo: `Play` wynika tylko z tego, co słychać, gdy Spotify milczy. To, co słychać razem ze Spotify, najwyżej wywołuje próbę, czyli kilka sekund pauzy i sprawdzenie, czy płyta nadal gra.
+- Pauza użytkownika (`HELD`) trzyma, dopóki jej nie zdejmie. Przejęcie sterowania w Spotify wyłącza mikrofon.
+- Chwilowy błąd (brak sieci, urządzenia, limit zapytań): nowa próba po 60 s. Zajęty mikrofon: pauza i próba co 5 s, najwyżej 15 min.
+- „Zsynchronizuj” przy pilnowaniu to `Follower.resync()`, a przy stronie wybranej ręcznie zwykłe „Słuchaj”. „Zła płyta” kończy słuchanie i otwiera kolekcję.
+- Usługa z włączonym mikrofonem nie jest uruchamiana drugi raz, bo przy zgaszonym ekranie Android tego zabrania.
 
 ### Wyniki odcisków (tylko dźwięk syntetyczny, 40 stron po 25 min, prędkość od -2% do +2%)
 
@@ -81,7 +91,7 @@ Znane ograniczenia:
 - Gdy `Match.alternativePositionMs != null`, strona jest pewna, a pozycja nie. Nie ustawiać Spotify, wziąć następną próbkę.
 - Odcisk zajmuje ok. 574 KB na stronę 25 min. Dopasowanie 15 s: ok. 75 ms na JVM, na telefonie nie mierzone.
 - Granice utworów bez wykrytych przerw: typowo do 3,2 s błędu, w najgorszych przypadkach do 15 s. Potrzebna ręczna poprawka w UI.
-- Echo Spotify wygląda dla indeksu jak ta sama płyta. Musi to rozstrzygnąć logika sesji w etapie 3.
+- Echo Spotify wygląda dla indeksu jak ta sama płyta. Rozstrzyga to `Follower`.
 - Skrypty pomiarowe: `tools/audio/` (ścieżki w nich wskazują na stare środowisko).
 
 ## Co dalej

@@ -23,8 +23,12 @@ class RecognizerTest {
         }
     }
 
-    private fun hear(audio: FloatArray, index: FingerprintIndex = shelf, chunk: Int = CHUNK): Hearing {
-        val recognizer = Recognizer(index)
+    private fun hear(
+        audio: FloatArray,
+        index: FingerprintIndex = shelf,
+        chunk: Int = CHUNK,
+        recognizer: Recognizer = Recognizer(index),
+    ): Hearing {
         val states = mutableListOf<Recognition>()
         var samples = 0
         for (part in audio.chunks(chunk)) {
@@ -117,6 +121,30 @@ class RecognizerTest {
         val hearing = hear(loop.cut(5.0, 50.0).withNoise(20.0, 6), index)
         assertEquals(Recognition.SideOnly(7), hearing.result)
         assertEquals(45.0, hearing.seconds, 1.0)
+    }
+
+    @Test
+    fun `plyta w spodziewanym miejscu jest poznana juz po kilku sekundach`() {
+        for ((side, vinyl) in vinyls.withIndex()) {
+            val from = 31.0 + 13 * side
+            val audio = vinyl.heard(from, 20.0).withNoise(8.0, 3)
+            val nearby = Recognizer(shelf) { id, ms -> id == side.toLong() && ms in 30_000..70_000 }
+            val near = hear(audio, recognizer = nearby)
+            near.assertFound(side, from)
+            assertTrue("${near.seconds} s", near.seconds < 8.5)
+            // Inne oczekiwania nie zmieniają wyniku.
+            val elsewhere = Recognizer(shelf) { id, ms -> id == side.toLong() && ms > 90_000 }
+            hear(audio, recognizer = elsewhere).assertFound(side, from)
+        }
+    }
+
+    @Test
+    fun `cisza i obca muzyka nie udaja plyty w spodziewanym miejscu`() {
+        val isExpected = { id: Long, ms: Long -> id == 0L && ms in 58_000..62_000 }
+        val stranger = Vinyl(50, 60.0)
+        assertEquals(Recognition.Waiting, hear(runOut(40.0), recognizer = Recognizer(shelf, isExpected)).result)
+        val music = hear(stranger.heard(2.0, 57.0), recognizer = Recognizer(shelf, isExpected))
+        assertEquals(Recognition.Unknown, music.result)
     }
 
     @Test

@@ -34,6 +34,7 @@ class SessionRunner(
     private val events = Channel<SessionEvent>(Channel.UNLIMITED)
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Idle)
     private val mutableIsBusy = MutableStateFlow(false)
+    private val mutableIsSettled = MutableStateFlow(true)
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
@@ -42,6 +43,12 @@ class SessionRunner(
      * [SessionState.Active] i sam gaśnie, także bez sieci. Wyjątkiem jest pauza, która trwa, dopóki chce użytkownik.
      */
     val isBusy: StateFlow<Boolean> = mutableIsBusy.asStateFlow()
+
+    /**
+     * Żadne polecenie nie czeka ani nie jest w drodze, więc to, co mówi [state], słychać. Bez tego pauza w [state]
+     * wyprzedza prawdziwą o parę sekund.
+     */
+    val isSettled: StateFlow<Boolean> = mutableIsSettled.asStateFlow()
 
     init {
         scope.launch { processEvents() }
@@ -93,7 +100,9 @@ class SessionRunner(
             session = step.session
             // Dzięki tej kolejności nigdy nie widać trwającej sesji przy isBusy równym false.
             if (session.isBusy) mutableIsBusy.value = true
+            if (!session.isSettled) mutableIsSettled.value = false
             mutableState.value = session.state
+            mutableIsSettled.value = session.isSettled
             mutableIsBusy.value = session.isBusy
             for (effect in step.effects) {
                 when (effect) {

@@ -160,6 +160,36 @@ class SideLearnerTest {
         assertEquals(TrackPosition(1, 200_000), placeOnSide(500_000, listOf(0, 300_000), listOf(360_000, 240_000)))
     }
 
+    @Test
+    fun `miejsce ze Spotify wraca do tego samego miejsca z nauki`() {
+        val lessons = listOf(
+            listOf(10_000L, 210_000L, 400_000L) to listOf(200_000L, 190_000L, 100_000L),
+            // Gramofon szybszy i wolniejszy o 2%.
+            List(3) { it * 600_000L * 100 / 102 } to List(3) { 600_000L },
+            List(3) { it * 600_000L * 100 / 98 } to List(3) { 600_000L },
+            listOf(3_000L) to listOf(60_000L),
+        )
+        for ((starts, durations) in lessons) {
+            for (learnedMs in starts.first()..starts.last() + 50_000 step 7_001) {
+                val place = placeOnSide(learnedMs, starts, durations)
+                // Końcówka dłuższa na płycie niż na Spotify nie ma tam swojego miejsca.
+                if (place.positionMs == durations[place.trackIndex]) continue
+                val back = lessonPlace(place, starts, durations)
+                assertEquals("$starts", learnedMs.toDouble(), back.toDouble(), 2.0)
+                assertEquals(place.trackIndex, placeOnSide(back, starts, durations).trackIndex)
+            }
+        }
+    }
+
+    @Test
+    fun `koncowka utworu, ktorej nie ma na plycie, nie wchodzi w nastepny utwor`() {
+        val starts = listOf(0L, 300_000L)
+        val durations = listOf(360_000L, 240_000L)
+        assertEquals(299_999, lessonPlace(TrackPosition(0, 350_000), starts, durations))
+        assertEquals(300_000, lessonPlace(TrackPosition(1, 0), starts, durations))
+        assertEquals("po ostatnim utworze", 540_000, lessonPlace(TrackPosition(1, 240_000), starts, durations))
+    }
+
     private companion object {
         const val LEAD_IN = 10.0
         val vinyl = Vinyl(1, 48.0, 55.0, 42.0)

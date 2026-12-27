@@ -191,6 +191,9 @@ abstract class Screenshots(private val size: String) {
             onPause = {},
             onResume = {},
             onEnd = {},
+            onSync = {},
+            onWrongRecord = {},
+            onAdd = {},
             onNextSide = {},
             onRetry = {},
             onLogin = {},
@@ -392,8 +395,27 @@ abstract class Screenshots(private val size: String) {
         shoot("odtwarzacz_niezalogowany") {
             Player(playing.copy(status = PlayerStatus.FAILED, problem = Problem.LoginRequired))
         }
+        shoot("odtwarzacz_nauczona-recznie") { Player(playing.copy(canListen = true)) }
         shoot("odtwarzacz_dlugie-tytuly") { Player(long) }
-        shoot("odtwarzacz_duza-czcionka") { WithLargeFont { Player(long) } }
+        shoot("odtwarzacz_duza-czcionka") { WithLargeFont { Player(long.copy(follow = FollowUi.TOGETHER)) } }
+    }
+
+    @Test
+    fun followedPlayer() {
+        val paused = Mocks.player.copy(status = PlayerStatus.PAUSED)
+        shoot("pilnowanie_razem") { Player(Mocks.player.copy(follow = FollowUi.TOGETHER)) }
+        shoot("pilnowanie_sprawdzanie") { Player(paused.copy(follow = FollowUi.CHECKING)) }
+        shoot("pilnowanie_cisza") { Player(paused.copy(follow = FollowUi.WAITING)) }
+        shoot("pilnowanie_koniec-strony") {
+            Player(paused.copy(status = PlayerStatus.SIDE_FINISHED, nextSide = 'B', follow = FollowUi.WAITING))
+        }
+        shoot("pilnowanie_niepewne-miejsce") { Player(paused.copy(follow = FollowUi.PLACE_UNKNOWN)) }
+        shoot("pilnowanie_nieznana") { Player(paused.copy(follow = FollowUi.RECORD_UNKNOWN)) }
+        shoot("pilnowanie_mikrofon-zajety") { Player(paused.copy(follow = FollowUi.MIC_BUSY)) }
+        shoot("pilnowanie_brak-urzadzenia") {
+            val problem = Problem.DeviceUnavailable
+            Player(paused.copy(status = PlayerStatus.FAILED, problem = problem, follow = FollowUi.HELD))
+        }
     }
 
     @Test
@@ -402,6 +424,7 @@ abstract class Screenshots(private val size: String) {
         val player = Mocks.player
         shoot("mini_brak-sieci") { Start(ui, player.copy(problem = Problem.NoNetwork)) }
         shoot("mini_koniec-strony") { Start(ui, player.copy(status = PlayerStatus.SIDE_FINISHED, nextSide = 'B')) }
+        shoot("mini_cisza") { Start(ui, player.copy(status = PlayerStatus.PAUSED, follow = FollowUi.WAITING)) }
         shoot("mini_otwieranie-spotify") { Start(ui, player.copy(status = PlayerStatus.OPENING_SPOTIFY)) }
     }
 

@@ -113,6 +113,29 @@ enum class PlayerStatus(val isOver: Boolean = false) {
     FAILED(isOver = true),
 }
 
+/** Co wie mikrofon, który po rozpoznaniu płyty słucha jej dalej. */
+enum class FollowUi {
+    /** Spotify gra równo z płytą. */
+    TOGETHER,
+
+    /** Spotify na chwilę milczy, żeby było słychać, czy płyta jeszcze gra. */
+    CHECKING,
+
+    /** Płyta milczy. */
+    WAITING,
+    RECOGNIZING,
+
+    /** Strona jest znana, ale miejsce na niej nie. */
+    PLACE_UNKNOWN,
+    RECORD_UNKNOWN,
+
+    /** Użytkownik wstrzymał muzykę albo Spotify nie działa; mikrofon niczego nie puszcza. */
+    HELD,
+
+    /** Mikrofon zabrała inna aplikacja, np. rozmowa. */
+    MIC_BUSY,
+}
+
 data class PlayerUi(
     val trackTitle: String,
     val artist: String,
@@ -128,7 +151,20 @@ data class PlayerUi(
     /** Przy [PlayerStatus.PLAYING] i [PlayerStatus.PAUSED] to chwilowy kłopot, np. brak sieci. */
     val problem: Problem? = null,
     val nextSide: Char? = null,
+
+    /** Null: mikrofon jest wyłączony, a stronę wybrano ręcznie. */
+    val follow: FollowUi? = null,
+
+    /** Strona wybrana ręcznie jest nauczona, więc mikrofon może ustalić miejsce na niej. */
+    val canListen: Boolean = false,
 ) {
+    /** Mikrofon może działać, ale bez pomocy użytkownika Spotify nie ruszy. */
+    val isStoppedByProblem: Boolean get() = status.isOver && status != PlayerStatus.SIDE_FINISHED
+
+    /** Gdy muzyką steruje mikrofon, a nie ma czego wstrzymać, przycisk pauzy byłby martwy. */
+    val canPause: Boolean
+        get() = (status == PlayerStatus.PLAYING || status == PlayerStatus.PAUSED) &&
+            (follow == null || follow == FollowUi.TOGETHER || follow == FollowUi.HELD)
     val needsLogin: Boolean get() = status == PlayerStatus.FAILED && problem == Problem.LoginRequired
 }
 

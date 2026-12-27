@@ -24,8 +24,11 @@ sealed interface Recognition {
     /** Muzyka gra, ale wynik nie jest jeszcze pewny. */
     data object Listening : Recognition
 
-    /** [positionMs]: miejsce igły na końcu ostatniej porcji dźwięku, w czasie nauki. Wynik końcowy. */
-    data class Found(val sideId: Long, val positionMs: Long) : Recognition
+    /**
+     * [positionMs]: miejsce igły na końcu ostatniej porcji dźwięku, w czasie nauki. [speedRatio]: ile ms nauki mija
+     * teraz w 1 ms. Wynik końcowy.
+     */
+    data class Found(val sideId: Long, val positionMs: Long, val speedRatio: Float) : Recognition
 
     /** Strona jest pewna, ale miejsce nie, np. powtarza się refren. Wynik końcowy. */
     data class SideOnly(val sideId: Long) : Recognition

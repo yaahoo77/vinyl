@@ -72,6 +72,9 @@ class ScreenTest {
             onPause = { calls += "pauza" },
             onResume = { calls += "wznów" },
             onEnd = { calls += "zakończ" },
+            onSync = { calls += "zsynchronizuj" },
+            onWrongRecord = { calls += "zła płyta" },
+            onAdd = { calls += "dodaj" },
             onNextSide = { calls += "następna strona" },
             onRetry = { calls += "ponów" },
             onLogin = { calls += "zaloguj" },
@@ -369,13 +372,51 @@ class ScreenTest {
     }
 
     @Test
-    fun `odtwarzacz ma tylko cztery przyciski, bez następny i poprzedni`() {
-        show { Player(Mocks.player) }
+    fun `odtwarzacz ma tylko swoje przyciski, bez następny i poprzedni`() {
+        var ui by mutableStateOf(Mocks.player)
+        show { Player(ui) }
         listOf("Zwiń odtwarzacz", "Otwórz w Spotify", "Pauza").forEach {
             compose.onNodeWithContentDescription(it).assertIsDisplayed()
         }
         compose.onNodeWithText("Zakończ").assertIsDisplayed()
         compose.onAllNodes(hasClickAction()).assertCountEquals(4)
+
+        compose.runOnIdle { ui = ui.copy(follow = FollowUi.TOGETHER) }
+        compose.onAllNodes(hasClickAction()).assertCountEquals(6)
+        compose.onNodeWithText("Zsynchronizuj").performClick()
+        compose.onNodeWithText("Zła płyta").performClick()
+        assertCalls("zsynchronizuj", "zła płyta")
+    }
+
+    @Test
+    fun `gdy płyta milczy, Spotify nie da się puścić`() {
+        show { Player(Mocks.player.copy(status = PlayerStatus.PAUSED, follow = FollowUi.WAITING)) }
+        compose.onNodeWithContentDescription("Wznów").assertDoesNotExist()
+        compose.onNodeWithText("Zsynchronizuj").assertIsNotEnabled()
+        compose.onNodeWithText("Płyta milczy. Czekam, aż znów zagra.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `pilnowana strona po końcu nie proponuje ręcznego puszczenia następnej`() {
+        val finished = Mocks.player.copy(status = PlayerStatus.SIDE_FINISHED, nextSide = 'B')
+        show { Player(finished.copy(follow = FollowUi.WAITING)) }
+        compose.onNodeWithText("Puść stronę B").assertDoesNotExist()
+        compose.onNodeWithText("Koniec strony A. Czekam na następną.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `nieznaną płytę można dodać z odtwarzacza`() {
+        show { Player(Mocks.player.copy(status = PlayerStatus.PAUSED, follow = FollowUi.RECORD_UNKNOWN)) }
+        compose.onNodeWithText("Dodaj do kolekcji").performClick()
+        assertCalls("dodaj")
+    }
+
+    @Test
+    fun `gdy Spotify nie działa, mikrofon nie zasłania przycisku`() {
+        val failed = Mocks.player.copy(status = PlayerStatus.FAILED, problem = Problem.DeviceUnavailable)
+        show { Player(failed.copy(follow = FollowUi.HELD)) }
+        compose.onNodeWithText("Puść ponownie").performClick()
+        assertCalls("ponów")
     }
 
     @Test
@@ -407,11 +448,17 @@ class ScreenTest {
     @Test
     fun `odtwarzacz mieści się na małym telefonie bez przewijania`() {
         var status by mutableStateOf(PlayerStatus.PLAYING)
-        show { Player(Mocks.player.copy(status = status, nextSide = 'B'), Modifier.height(568.dp)) }
-        PlayerStatus.entries.forEach {
-            compose.runOnIdle { status = it }
-            val bottom = compose.onNodeWithText("Zakończ").getUnclippedBoundsInRoot().bottom
-            assertTrue("$it: $bottom", bottom <= 568.dp)
+        var follow by mutableStateOf<FollowUi?>(null)
+        show { Player(Mocks.player.copy(status = status, nextSide = 'B', follow = follow), Modifier.height(568.dp)) }
+        for (state in PlayerStatus.entries) {
+            for (heard in listOf(null) + FollowUi.entries) {
+                compose.runOnIdle {
+                    status = state
+                    follow = heard
+                }
+                val bottom = compose.onNodeWithText("Zakończ").getUnclippedBoundsInRoot().bottom
+                assertTrue("$state, $heard: $bottom", bottom <= 568.dp)
+            }
         }
     }
 

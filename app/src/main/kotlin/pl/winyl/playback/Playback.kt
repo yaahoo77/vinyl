@@ -102,6 +102,9 @@ class Playback(
         preparation is PlaybackState.Preparing || isRunnerBusy
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
+    /** False, dopóki polecenie jest w drodze: [state] mówi wtedy, co będzie, a nie, co słychać. */
+    val isSettled: StateFlow<Boolean> get() = runner.isSettled
+
     /** Stan z bieżącym czasem; podczas grania odświeżany, żeby pasek postępu się przesuwał. */
     val snapshots: Flow<PlaybackSnapshot> = state.transformLatest { state ->
         emit(PlaybackSnapshot(state, nowMs()))
@@ -125,7 +128,10 @@ class Playback(
 
     fun snapshot() = PlaybackSnapshot(state.value, nowMs())
 
-    /** Wywoływać tylko z widocznego ekranu: z tła Android nie pozwala uruchomić usługi ani otworzyć Spotify. */
+    /**
+     * Z tła tylko wtedy, gdy działa mikrofon: bez niego Android nie pozwoli uruchomić usługi. Otworzyć Spotify
+     * można wyłącznie z widocznego ekranu.
+     */
     fun play(request: PlayRequest) {
         play(request, reopenSpotify = false)
     }

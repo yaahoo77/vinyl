@@ -16,15 +16,10 @@ import kotlinx.coroutines.withContext
 import pl.winyl.core.Album
 import pl.winyl.core.Side
 import pl.winyl.core.listening.LearningResult
-import pl.winyl.core.listening.Recognition
-import pl.winyl.core.listening.Recognizer
 import pl.winyl.core.listening.SideLearner
-import pl.winyl.core.listening.placeOnSide
-import pl.winyl.data.KnownSide
 import pl.winyl.data.Library
-import pl.winyl.data.Record
-import pl.winyl.playback.PlayRequest
 import pl.winyl.playback.Playback
+import pl.winyl.ui.FollowUi
 import pl.winyl.ui.LearnState
 import pl.winyl.ui.ListenUi
 import pl.winyl.ui.MicProblem
@@ -33,7 +28,7 @@ import pl.winyl.ui.MicProblem
 data class Learning(val album: Album, val side: Side, val state: LearnState)
 
 /**
- * Wszystko, co używa mikrofonu: rozpoznawanie i nauka. Naraz działa najwyżej jedno. Stan zmienia się tylko
+ * Wszystko, co używa mikrofonu: słuchanie płyty i nauka. Naraz działa najwyżej jedno. Stan zmienia się tylko
  * w dyspozytorze [scope] (jednowątkowym), więc po [stop] spóźniona porcja dźwięku nie może go przywrócić;
  * ciężkie obliczenia idą do [worker].
  */
@@ -44,16 +39,22 @@ class Listener(
     private val sound: () -> Flow<Sound>,
     private val hasPermission: () -> Boolean,
     private val startService: () -> Unit,
+    private val nowMs: () -> Long,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val mutableListening = MutableStateFlow<ListenUi?>(null)
+    private val mutableFollowing = MutableStateFlow<FollowUi?>(null)
     private val mutableLearning = MutableStateFlow<Learning?>(null)
     private val mutableIsMicOn = MutableStateFlow(false)
     private val isSideOver = MutableStateFlow(false)
+    private var watch: RecordWatch? = null
     private var job: Job? = null
 
-    /** Null, gdy nikt nie klikał „Słuchaj” albo płyta została rozpoznana i już gra. */
+    /** Null, gdy nikt nie klikał „Słuchaj” albo płyta została już rozpoznana. */
     val listening: StateFlow<ListenUi?> = mutableListening.asStateFlow()
+
+    /** Od pierwszego rozpoznania do końca słuchania; poza tym null. */
+    val following: StateFlow<FollowUi?> = mutableFollowing.asStateFlow()
     val learning: StateFlow<Learning?> = mutableLearning.asStateFlow()
     val isMicOn: StateFlow<Boolean> = mutableIsMicOn.asStateFlow()
     val isLearning: Boolean get() = isMicOn.value && learning.value != null
@@ -61,6 +62,7 @@ class Listener(
     /** Wywoływać tylko z widocznego ekranu: z tła Android nie pozwala włączyć mikrofonu. */
     fun listen() {
         mutableLearning.value = null
+        mutableFollowing.value = null
         useMicrophone({ mutableListening.value = it?.let(ListenUi::Failed) ?: ListenUi.Preparing }) {
             playback.silence()
             playback.findDevice()?.let {
@@ -68,24 +70,20 @@ class Listener(
                 return@useMicrophone
             }
             val known = withContext(worker) { library.knownSides() }
-            val recognizer = Recognizer(known.index)
             mutableListening.value = ListenUi.Waiting
-            val (result, heardAtMs) = sound().map { recognizer.add(it.samples) to it.endedAtMs }.flowOn(worker)
-                .first { (recognition, _) ->
-                    when (recognition) {
-                        Recognition.Waiting -> mutableListening.value = ListenUi.Waiting
-                        Recognition.Listening -> mutableListening.value = ListenUi.Listening
-                        else -> return@first true
-                    }
-                    false
-                }
-            when (result) {
-                is Recognition.Found -> play(known.sides[result.sideId.toInt()], result.positionMs, heardAtMs)
-                is Recognition.SideOnly -> mutableListening.value = sideOnly(known.sides[result.sideId.toInt()])
-                Recognition.NothingHeard -> mutableListening.value = ListenUi.NothingHeard
-                else -> mutableListening.value = ListenUi.Unknown
+            val watch = RecordWatch(library, playback, known, worker, nowMs) { listening, following ->
+                mutableListening.value = listening
+                mutableFollowing.value = following
             }
+            this.watch = watch
+            watch.run(sound)
+            mutableFollowing.value = null
         }
+    }
+
+    /** Ustala miejsce płyty od nowa, bo użytkownik słyszy, że Spotify się z nią nie zgadza. */
+    fun sync() {
+        watch?.sync()
     }
 
     /** Wywoływać tylko z widocznego ekranu, jak [listen]. */
@@ -94,6 +92,7 @@ class Listener(
             mutableLearning.value = Learning(album, side, state)
         }
         mutableListening.value = null
+        mutableFollowing.value = null
         isSideOver.value = false
         useMicrophone({ show(it?.let(LearnState::Failed) ?: LearnState.Preparing) }) {
             playback.silence()
@@ -128,7 +127,9 @@ class Listener(
     /** Wyłącza mikrofon i chowa wynik. */
     fun stop() {
         job?.cancel()
+        watch = null
         mutableListening.value = null
+        mutableFollowing.value = null
         mutableLearning.value = null
     }
 
@@ -156,32 +157,4 @@ class Listener(
         // Także po anulowaniu przed startem. Zadanie już zastąpione nie gasi mikrofonu, którego używa następne.
         started.invokeOnCompletion { if (job === started) mutableIsMicOn.value = false }
     }
-
-    private suspend fun play(side: KnownSide, learnedMs: Long, heardAtMs: Long) {
-        val record = find(side)
-        val sideIndex = record?.sides?.indexOfFirst { it.letter == side.letter } ?: -1
-        val starts = record?.learned?.get(side.letter)
-        if (record == null || starts == null || sideIndex < 0) {
-            mutableListening.value = ListenUi.Unknown
-            return
-        }
-        val place = placeOnSide(learnedMs, starts, record.sides[sideIndex].tracks.map { it.durationMs })
-        val request = PlayRequest(
-            album = record.album,
-            sides = record.sides,
-            sideIndex = sideIndex,
-            trackIndex = place.trackIndex,
-            positionMs = place.positionMs,
-            movingSinceMs = heardAtMs,
-        )
-        playback.play(request)
-        mutableListening.value = null
-    }
-
-    private suspend fun sideOnly(side: KnownSide): ListenUi {
-        val album = find(side)?.album ?: return ListenUi.Unknown
-        return ListenUi.SideOnly(album.id, album.title, album.artist, album.coverUrl, side.letter)
-    }
-
-    private suspend fun find(side: KnownSide): Record? = library.records.first().find { it.album.id == side.albumId }
 }

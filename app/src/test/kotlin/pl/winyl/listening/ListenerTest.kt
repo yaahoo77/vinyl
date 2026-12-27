@@ -27,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import pl.winyl.core.Album
+import pl.winyl.core.SpotifyException
 import pl.winyl.core.Track
 import pl.winyl.core.audio.SAMPLE_RATE
 import pl.winyl.core.session.SessionRunner
@@ -40,6 +41,7 @@ import pl.winyl.playback.PlayRequest
 import pl.winyl.playback.Playback
 import pl.winyl.playback.toPlayerUi
 import pl.winyl.spotify.DeviceFinder
+import pl.winyl.ui.FollowUi
 import pl.winyl.ui.LearnState
 import pl.winyl.ui.ListenUi
 import pl.winyl.ui.MicProblem
@@ -57,7 +59,7 @@ class ListenerTest {
     private val plan = SidePlan(tracks, listOf('A', 'A'))
     private val side = plan.sides.single()
 
-    /** Co usłyszy mikrofon po następnym włączeniu. */
+    /** Co usłyszy mikrofon po następnym włączeniu; potem słychać już tylko ciszę. */
     private var heard = FloatArray(0)
     private var isMicBusy = false
     private var hasPermission = true
@@ -90,18 +92,20 @@ class ListenerTest {
             sound = { play(scope) },
             hasPermission = { hasPermission },
             startService = {},
+            nowMs = { scope.currentTime },
             worker = StandardTestDispatcher(scope.testScheduler),
         )
     }
 
     private fun play(scope: TestScope): Flow<Sound> = flow {
-        if (isMicBusy) throw MicBusy()
-        for (from in heard.indices step CHUNK) {
-            val chunk = heard.copyOfRange(from, minOf(from + CHUNK, heard.size))
+        var next = 0
+        while (true) {
+            if (isMicBusy) throw MicBusy()
+            val chunk = if (next < heard.size) heard.copyOfRange(next, minOf(next + CHUNK, heard.size)) else silence
+            next += CHUNK
             delay(chunk.size * 1_000L / SAMPLE_RATE)
             emit(Sound(chunk, scope.currentTime))
         }
-        delay(Long.MAX_VALUE)
     }
 
     /** Losowe wybrzmiewające dźwięki: inna muzyka dla każdego ziarna. */
@@ -134,6 +138,7 @@ class ListenerTest {
         assertTrue("nie doczekano się po $limitMs ms", isDone())
     }
 
+    private val silence by lazy { noise(1).copyOf(CHUNK) }
     private val song by lazy { music(seed = 1, seconds = 120) }
 
     private fun TestScope.learnSide(setup: Setup) {
@@ -156,7 +161,8 @@ class ListenerTest {
         passUntil(60_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.PLAYING }
 
         assertNull(setup.listener.listening.value)
-        assertFalse(setup.listener.isMicOn.value)
+        assertTrue("po rozpoznaniu mikrofon słucha dalej", setup.listener.isMicOn.value)
+        assertEquals(FollowUi.TOGETHER, setup.listener.following.value)
         val ui = setup.playback.snapshot().toPlayerUi()!!
         assertEquals("Utwór 2", ui.trackTitle)
         val needleMs = 10_000 + currentTime - startedAtMs
@@ -172,7 +178,102 @@ class ListenerTest {
         setup.listener.listen()
         passUntil(90_000) { setup.listener.listening.value == ListenUi.Unknown }
         assertFalse("play" in setup.player.calls)
-        assertFalse(setup.listener.isMicOn.value)
+        assertNull(setup.listener.following.value)
+    }
+
+    private fun TestScope.listenTo(setup: Setup, sound: FloatArray) {
+        heard = sound
+        setup.listener.listen()
+        passUntil(60_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.PLAYING }
+    }
+
+    private fun Setup.plays() = player.calls.count { it == "play" }
+
+    private fun seconds(from: Int, to: Int) = song.copyOfRange(from * SAMPLE_RATE, to * SAMPLE_RATE)
+
+    @Test
+    fun `podniesiona igła zatrzymuje Spotify, a opuszczona puszcza je od nowego miejsca`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, seconds(0, 40) + noise(40) + seconds(70, 120))
+        passUntil(60_000) { setup.listener.following.value == FollowUi.WAITING }
+        assertEquals(PlayerStatus.PAUSED, setup.playback.snapshot().toPlayerUi()!!.status)
+
+        passUntil(60_000) { setup.plays() == 2 && setup.listener.following.value == FollowUi.TOGETHER }
+        assertEquals("Utwór 2", setup.playback.snapshot().toPlayerUi()!!.trackTitle)
+    }
+
+    @Test
+    fun `pauza użytkownika trwa, chociaż płyta gra`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, song)
+        setup.playback.pause()
+        passUntil(5_000) { setup.listener.following.value == FollowUi.HELD }
+        repeat(80) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(1, setup.plays())
+        assertEquals(FollowUi.HELD, setup.listener.following.value)
+    }
+
+    @Test
+    fun `zatrzymanie muzyki w Spotify oddaje sterowanie i wyłącza mikrofon`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, song)
+        setup.player.pause("p")
+        passUntil(30_000) { !setup.listener.isMicOn.value }
+        assertNull(setup.listener.following.value)
+        assertEquals(PlayerStatus.STOPPED_IN_SPOTIFY, setup.playback.snapshot().toPlayerUi()!!.status)
+        assertEquals(1, setup.plays())
+    }
+
+    @Test
+    fun `gdy rozmowa zabierze mikrofon, Spotify milczy, a potem płyta jest rozpoznawana od nowa`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, song)
+        isMicBusy = true
+        passUntil(10_000) { setup.listener.following.value == FollowUi.MIC_BUSY }
+        passUntil(10_000) { setup.player.calls.last() == "pause" }
+
+        isMicBusy = false
+        heard = seconds(50, 120)
+        passUntil(60_000) { setup.plays() == 2 && setup.listener.following.value == FollowUi.TOGETHER }
+        assertTrue(setup.listener.isMicOn.value)
+    }
+
+    @Test
+    fun `bez sieci słuchanie czeka, a gdy wróci, Spotify rusza samo`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, seconds(0, 30) + noise(40) + song)
+        passUntil(60_000) { setup.player.calls.last() == "pause" && setup.playback.isSettled.value }
+        setup.player.error = SpotifyException.NoNetwork(Exception())
+        passUntil(60_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.FAILED }
+        assertTrue(setup.listener.isMicOn.value)
+
+        setup.player.error = null
+        passUntil(100_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.PLAYING }
+    }
+
+    @Test
+    fun `strona usunięta z kolekcji w trakcie słuchania już nie zagra`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, seconds(0, 40) + noise(40) + song)
+        library.delete(album.id)
+        passUntil(150_000) { !setup.listener.isMicOn.value }
+        assertEquals(1, setup.plays())
+        assertNull(setup.playback.snapshot().toPlayerUi())
     }
 
     @Test

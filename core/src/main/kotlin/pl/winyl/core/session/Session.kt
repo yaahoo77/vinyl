@@ -98,6 +98,8 @@ internal data class Session(
     /** Sesja trwa albo jest jeszcze co po niej posprzątać. Bez nowej decyzji użytkownika nie wraca do true. */
     val isBusy: Boolean get() = state is SessionState.Active || sent != null || nextReadAtMs != null
 
+    val isSettled: Boolean get() = sent == null && queue.isEmpty()
+
     /** To, co powinno być w [VolumeMemory]. */
     val savedVolume: SavedVolume? get() = lowered?.saved ?: remembered
 

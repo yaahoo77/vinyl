@@ -213,12 +213,17 @@ internal fun QuietButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     textStyle: TextStyle = MaterialTheme.typography.labelLarge,
 ) {
     TextButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = WinylColors.Text),
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = WinylColors.Text,
+            disabledContentColor = WinylColors.TextSecondary,
+        ),
     ) {
         Text(text, style = textStyle)
     }

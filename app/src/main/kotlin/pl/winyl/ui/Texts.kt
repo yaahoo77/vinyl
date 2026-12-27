@@ -16,7 +16,20 @@ fun problemText(problem: Problem): String = when (problem) {
     is Problem.Other -> if (problem.details == null) "Spotify zwróciło błąd." else "Spotify zwróciło błąd (${problem.details})."
 }
 
-internal fun statusText(ui: PlayerUi): String = when (ui.status) {
+internal fun statusText(ui: PlayerUi): String = when (ui.follow.takeUnless { ui.isStoppedByProblem }) {
+    null, FollowUi.HELD -> playbackText(ui)
+    FollowUi.TOGETHER -> if (ui.status == PlayerStatus.PLAYING) "Gra równo z płytą" else playbackText(ui)
+    FollowUi.CHECKING -> "Sprawdzam, czy płyta jeszcze gra."
+    FollowUi.WAITING ->
+        if (ui.status == PlayerStatus.SIDE_FINISHED) "Koniec strony ${ui.side}. Czekam na następną."
+        else "Płyta milczy. Czekam, aż znów zagra."
+    FollowUi.RECOGNIZING -> "Rozpoznaję płytę."
+    FollowUi.PLACE_UNKNOWN -> "Znam tę płytę, ale nie wiem, które to miejsce. Słucham dalej."
+    FollowUi.RECORD_UNKNOWN -> "Teraz gra płyta, której nie znam."
+    FollowUi.MIC_BUSY -> "Mikrofonu używa inna aplikacja. Czekam, aż się zwolni."
+}
+
+private fun playbackText(ui: PlayerUi): String = when (ui.status) {
     PlayerStatus.OPENING_SPOTIFY -> "Otwieram Spotify. Wróć tu, gdy się włączy."
     PlayerStatus.STARTING -> "Włączam stronę ${ui.side}."
     PlayerStatus.PLAYING -> "Gra"

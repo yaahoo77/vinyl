@@ -1,8 +1,8 @@
 # Winyl
 
-Aplikacja na Androida do użytku osobistego. Rozpoznaje przez mikrofon, która płyta gra na gramofonie, i puszcza ten sam album cicho w Spotify, od tego samego miejsca do końca strony.
+Aplikacja na Androida do użytku osobistego. Rozpoznaje przez mikrofon, która płyta gra na gramofonie, i puszcza ten sam album cicho w Spotify, równo z płytą. Sama zauważa, że płyta stanęła, że odwróciłeś stronę albo zmieniłeś płytę.
 
-Stan: **etap 2**. Działa logowanie, kolekcja, ręczny wybór płyty, sterowanie Spotify, nauka stron, rozpoznawanie i kopia kolekcji. Pilnowania synchronizacji w trakcie strony i samodzielnego wykrywania zmiany strony jeszcze nie ma (etap 3).
+Stan: **etap 3, ostatni**. Wszystko z opisu jest zrobione, ale słuchanie sprawdzono tylko na sztucznym dźwięku. Lista rzeczy do sprawdzenia z gramofonem jest na końcu.
 
 ## Czego potrzebujesz
 
@@ -62,6 +62,23 @@ Jeśli Spotify nie działa na telefonie, aplikacja je otworzy. Wróć wtedy do W
 
 Strony można uczyć w dowolnej kolejności i powtarzać. Płyta bez nauki działa tak jak dotąd, z ręcznym wyborem.
 
+## 6. Słuchanie
+
+Po rozpoznaniu płyty telefon może leżeć ze zgaszonym ekranem. Mikrofon słucha dalej, a aplikacja sama:
+
+- sprawdza co ok. 75 s, czy Spotify idzie równo z płytą, i poprawia je, gdy różnica przekracza 10 s,
+- zatrzymuje Spotify po 20 s ciszy, a gdy płyta znów zagra, rozpoznaje ją od nowa: tę samą stronę, drugą albo inną płytę,
+- kończy słuchanie i wyłącza mikrofon po 15 minutach ciszy.
+
+Mikrofon słyszy też Spotify. Żeby nie pomylić go z płytą, aplikacja co kilka minut wycisza Spotify na parę sekund i sprawdza, czy płyta nadal gra. To normalne. Ciche Spotify i telefon położony bliżej głośnika od gramofonu pomagają.
+
+Przyciski w odtwarzaczu:
+
+- **Pauza** wstrzymuje Spotify, dopóki go nie wznowisz, nawet gdy płyta gra.
+- **Zsynchronizuj** ustala miejsce płyty od nowa, gdy słyszysz, że Spotify się z nią nie zgadza. Przy stronie wybranej ręcznie włącza mikrofon.
+- **Zła płyta** zatrzymuje Spotify i otwiera kolekcję, żeby wybrać płytę ręcznie.
+- **Zakończ** zatrzymuje Spotify i wyłącza mikrofon.
+
 ## Dobrze wiedzieć
 
 - Logowanie wygasa po 180 dniach. Aplikacja poprosi wtedy o ponowne połączenie.
@@ -71,7 +88,10 @@ Strony można uczyć w dowolnej kolejności i powtarzać. Płyta bez nauki dzia�
 - Gdy zatrzymasz lub zmienisz muzykę w samym Spotify, Winyl oddaje sterowanie.
 - Pauza dłuższa niż 15 minut kończy słuchanie.
 - Dźwięk z mikrofonu nie jest nagrywany ani wysyłany. Na telefonie zostaje tylko odcisk strony (ok. 0,6 MB), z którego nie da się odtworzyć muzyki. Systemowa kopia zapasowa Androida może objąć kolekcję razem z odciskami, ale nigdy logowania.
-- Po rozpoznaniu mikrofon się wyłącza.
+- Mikrofon działa przez całe słuchanie, dopóki trwa powiadomienie „Słucham płyty” albo z tytułem albumu. Wyłącza go **Zakończ**, **Stop** w powiadomieniu, przejęcie sterowania w Spotify i 15 minut ciszy.
+- Przy stronie wybranej ręcznie mikrofon jest wyłączony, a Spotify gra ją do końca.
+- Gdy rozmowa zabierze mikrofon, Spotify milknie i wraca, gdy mikrofon się zwolni.
+- Bez sieci albo bez urządzenia Spotify aplikacja próbuje ponownie mniej więcej co minutę, dopóki płyta gra.
 - Kopia kolekcji (Ustawienia) zawiera płyty, historię i naukę, a nie zawiera logowania. Przy imporcie płyty z pliku zastępują te same płyty w kolekcji.
 
 ## Do sprawdzenia na telefonie
@@ -117,4 +137,15 @@ Tych rzeczy nie da się sprawdzić testami na komputerze.
 
 **Synchronizacja** (z gramofonem)
 - [ ] O ile sekund Spotify spóźnia się lub wyprzedza płytę zaraz po rozpoznaniu.
-- [ ] O ile rozjeżdża się do końca strony. To powie, jaka poprawka będzie potrzebna w etapie 3.
+- [ ] O ile rozjeżdża się do końca strony.
+- [ ] Przeniesienie igły o minutę dalej: Spotify samo ją dogania.
+- [ ] Przycisk „Zsynchronizuj” w trakcie strony.
+
+**Pilnowanie płyty** (z gramofonem, telefon ze zgaszonym ekranem)
+- [ ] Podniesiona igła: po ilu sekundach Spotify milknie. Osobno przy cichym i głośnym Spotify.
+- [ ] Opuszczona z powrotem igła, druga strona, inna płyta z kolekcji: Spotify rusza samo.
+- [ ] Koniec strony i dłuższa przerwa (5-10 min) przed następną: czy Spotify nadal rusza samo.
+- [ ] Jak często w trakcie strony Spotify milknie na chwilę i czy to przeszkadza.
+- [ ] Ciche utwory i długie wyciszenia: czy Spotify nie staje bez powodu.
+- [ ] 15 minut ciszy: powiadomienie znika, a zielona kropka mikrofonu gaśnie.
+- [ ] Zużycie baterii po całej płycie.

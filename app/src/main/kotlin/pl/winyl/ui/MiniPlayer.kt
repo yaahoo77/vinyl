@@ -26,7 +26,6 @@ fun MiniPlayer(
     onResume: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isRunning = ui.status == PlayerStatus.PLAYING || ui.status == PlayerStatus.PAUSED
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -48,7 +47,7 @@ fun MiniPlayer(
             )
             Text(
                 text = when {
-                    !isRunning -> statusText(ui)
+                    !ui.canPause -> statusText(ui)
                     ui.problem != null -> problemText(ui.problem)
                     else -> ui.artist
                 },
@@ -58,7 +57,7 @@ fun MiniPlayer(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (isRunning) {
+        if (ui.canPause) {
             PlayPauseButton(ui.status == PlayerStatus.PAUSED, onPause, onResume, size = 40.dp)
         }
     }

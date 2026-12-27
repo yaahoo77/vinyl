@@ -25,9 +25,10 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import pl.winyl.playback.PlaybackSnapshot
-import pl.winyl.playback.PlaybackState
 import pl.winyl.playback.toPlayerUi
+import pl.winyl.ui.FollowUi
 import pl.winyl.ui.problemText
+import pl.winyl.ui.statusText
 
 /**
  * Utrzymuje proces, odczyty stanu Spotify i mikrofon przy zgaszonym ekranie. Jedna usługa na wszystko, bo po
@@ -52,7 +53,8 @@ class SessionService : Service() {
         wakeLock.acquire()
 
         scope.launch {
-            combine(graph.playback.state, graph.listener.learning, graph.listener.isMicOn) { _, _, _ -> text() }
+            val listener = graph.listener
+            combine(graph.playback.state, listener.learning, listener.following, listener.isMicOn) { _, _, _, _ -> text() }
                 .distinctUntilChanged().collect {
                     getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(it))
                 }
@@ -73,14 +75,13 @@ class SessionService : Service() {
                     if (!isBusy) {
                         delay(STOP_DELAY_MS)
                         // False oznacza, że w kolejce czeka już następne uruchomienie.
-                        if (stopSelfResult(lastStartId)) isRunning = false
+                        stopSelfResult(lastStartId)
                     }
                 }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        isRunning = true
         lastStartId = startId
         goForeground()
         if (intent?.action == ACTION_STOP) {
@@ -100,7 +101,6 @@ class SessionService : Service() {
     }
 
     override fun onDestroy() {
-        isRunning = false
         scope.cancel()
         wakeLock.release()
         super.onDestroy()
@@ -110,16 +110,23 @@ class SessionService : Service() {
 
     private fun text(): Text {
         val learning = graph.listener.learning.value
+        val following = graph.listener.following.value
         return when {
-            !graph.listener.isMicOn.value -> graph.playback.state.value.notificationText()
+            following != null || !graph.listener.isMicOn.value -> playbackText(following)
             learning != null -> Text("Uczę się płyty", "${learning.album.title}, strona ${learning.side.letter}")
             else -> Text("Słucham płyty", "Mikrofon jest włączony")
         }
     }
 
-    private fun PlaybackState.notificationText(): Text {
-        val ui = PlaybackSnapshot(this, nowMs = 0).toPlayerUi() ?: return Text("Winyl", "Kończę")
-        return Text(ui.albumTitle, ui.problem?.let(::problemText) ?: "Strona ${ui.side}, ${ui.artist}")
+    private fun playbackText(following: FollowUi?): Text {
+        val ui = PlaybackSnapshot(graph.playback.state.value, nowMs = 0).toPlayerUi()?.copy(follow = following)
+            ?: return Text("Winyl", "Kończę")
+        val details = when {
+            ui.problem != null -> problemText(ui.problem)
+            following == null || following == FollowUi.TOGETHER -> "Strona ${ui.side}, ${ui.artist}"
+            else -> statusText(ui)
+        }
+        return Text(ui.albumTitle, details)
     }
 
     private fun notification(text: Text): Notification {
@@ -151,19 +158,8 @@ class SessionService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "pl.winyl.STOP"
 
-        /** Między rozpoznaniem płyty a startem grania stan zajętości może na chwilę zniknąć. */
+        /** Między wyłączeniem mikrofonu a startem grania stan zajętości może na chwilę zniknąć. */
         private const val STOP_DELAY_MS = 2_000L
-
-        private var isRunning = false
-
-        /** Po rozpoznaniu płyty przy zgaszonym ekranie system tego zabrania, ale usługa już wtedy działa. */
-        fun startForPlayback(context: Context) {
-            try {
-                start(context)
-            } catch (e: IllegalStateException) {
-                if (!isRunning) throw e
-            }
-        }
 
         /** Z widocznego ekranu. Dla działającej usługi też jest potrzebne, żeby dostała prawo do mikrofonu. */
         fun start(context: Context) {

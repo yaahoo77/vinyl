@@ -93,5 +93,16 @@ class TextsTest {
         val statuses = PlayerStatus.entries.map { statusText(player.copy(status = it)) }
         assertEquals(statuses.size, statuses.toSet().size)
         assertTrue(problemText(Problem.NoNetwork) in statuses)
+
+        val follows = FollowUi.entries.map { statusText(player.copy(status = PlayerStatus.PAUSED, follow = it)) }
+        assertEquals(follows.size - 1, follows.toSet().size)
+        assertEquals("na pauzie obie sytuacje wyglądają tak samo", statusText(player.copy(status = PlayerStatus.PAUSED)),
+            statusText(player.copy(status = PlayerStatus.PAUSED, follow = FollowUi.HELD)))
+    }
+
+    @Test
+    fun `kłopot ze Spotify jest ważniejszy od tego, co słyszy mikrofon`() {
+        val failed = Mocks.player.copy(status = PlayerStatus.FAILED, problem = Problem.NoNetwork)
+        assertEquals(problemText(Problem.NoNetwork), statusText(failed.copy(follow = FollowUi.RECOGNIZING)))
     }
 }
