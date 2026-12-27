@@ -4,7 +4,7 @@ Plik dla Claude w nowej rozmowie. Wymagania użytkownika: `docs/opis.txt` (obowi
 
 ## Stan
 
-**Etap 1 działa u użytkownika na telefonie** (potwierdził ogólnie, bez listy z README). **Etap 2 napisany**, po code review; stan budowania jest w historii gita. Etapu 3 nie zaczynać, dopóki użytkownik nie sprawdzi etapu 2 z gramofonem.
+**Etap 1 działa u użytkownika na telefonie** (potwierdził ogólnie, bez listy z README). **Etap 2 zbudowany**, po code review: 232 testy `core` i 122 testy `app` przechodzą, zrzuty ekranów obejrzane, APK oddany użytkownikowi. Etapu 3 nie zaczynać, dopóki użytkownik nie sprawdzi etapu 2 z gramofonem.
 
 Testy idą na JVM i w Robolectric, na sztucznym dźwięku. **Nie sprawdzone: mikrofon i rozpoznawanie na prawdziwym telefonie i prawdziwych płytach.**
 
