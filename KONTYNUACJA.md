@@ -4,9 +4,9 @@ Plik dla Claude w nowej rozmowie. Wymagania użytkownika: `docs/opis.txt` (obowi
 
 ## Stan
 
-**Etap 1 działa u użytkownika na telefonie** (potwierdził ogólnie, bez listy z README). **Etap 2 zbudowany**, po code review: 232 testy `core` i 122 testy `app` przechodzą, zrzuty ekranów obejrzane, APK oddany użytkownikowi. Etapu 3 nie zaczynać, dopóki użytkownik nie sprawdzi etapu 2 z gramofonem.
+**Wszystkie trzy etapy są zbudowane**, po code review: 261 testów `core` i 141 testów `app` przechodzi, APK `winyl-etap3.apk` oddany 27.12.2026. Etap 1 działa u użytkownika na telefonie (potwierdził ogólnie). Etap 3 powstał na jego prośbę przed próbą etapu 2 z gramofonem.
 
-Testy idą na JVM i w Robolectric, na sztucznym dźwięku. **Nie sprawdzone: mikrofon i rozpoznawanie na prawdziwym telefonie i prawdziwych płytach.**
+Testy idą na JVM i w Robolectric, na sztucznym dźwięku. **Nie sprawdzone: mikrofon, nauka, rozpoznawanie i pilnowanie na prawdziwym telefonie i prawdziwych płytach.**
 
 ## Jak budować
 
@@ -77,6 +77,19 @@ Znane ograniczenia:
 - Chwilowy błąd (brak sieci, urządzenia, limit zapytań): nowa próba po 60 s. Zajęty mikrofon: pauza i próba co 5 s, najwyżej 15 min.
 - „Zsynchronizuj” przy pilnowaniu to `Follower.resync()`, a przy stronie wybranej ręcznie zwykłe „Słuchaj”. „Zła płyta” kończy słuchanie i otwiera kolekcję.
 - Usługa z włączonym mikrofonem nie jest uruchamiana drugi raz, bo przy zgaszonym ekranie Android tego zabrania.
+- Zanim `RecordWatch` puści płytę, sprawdza, czy w Spotify nie gra coś użytkownika. Jeśli gra albo jeśli użytkownik wznowił Spotify podczas naszej pauzy, oddaje sterowanie.
+
+Zmierzone w symulacji pokoju (32 przebiegi na wiersz), czas od podniesienia igły do pauzy:
+
+| Echo względem płyty | Mediana | Najgorzej | Do 40 s |
+|---|---|---|---|
+| brak | 21 s | 22 s | 32/32 |
+| -12 dB | 18 s | 24 s | 32/32 |
+| -6 dB | 18 s | 299 s | 30/32 |
+| 0 dB | 27 s | 295 s | 22/32 |
+| +6 dB | 179 s | 282 s | 4/32 |
+
+Znane ograniczenia: gdy Spotify jest głośniejsze od płyty, zatrzymanie widać często dopiero w próbie po 5 min; próba trwa ok. 8 s i zdarza się mniej więcej raz na 5 min; pauza użytkownika kliknięta w tej samej chwili, w której zaczyna się próba, może przepaść (trzeba kliknąć drugi raz).
 
 ### Wyniki odcisków (tylko dźwięk syntetyczny, 40 stron po 25 min, prędkość od -2% do +2%)
 
@@ -96,8 +109,10 @@ Znane ograniczenia:
 
 ## Co dalej
 
-1. Poprawki po sprawdzeniu etapu 2 przez użytkownika z gramofonem (lista w README).
-2. Etap 3: po rozpoznaniu mikrofon zostaje włączony, próbka co 60-90 s i korekta przy różnicy ponad 10 s, pauza po 20 s ciszy, wykrywanie zmiany strony i płyty, koniec sesji po 15 min ciszy, „Zsynchronizuj” i „Zła płyta” w odtwarzaczu. Echo Spotify nie może podtrzymywać sesji.
+Poprawki po próbach użytkownika z gramofonem (lista w README). Nowych funkcji nie dodawać. Do dostrojenia na prawdziwym dźwięku:
+- `SPOTIFY_START_DELAY_MS` (Session): stałe spóźnienie albo wyprzedzanie Spotify.
+- `MIN_DROP_DB`, `BIG_DROP_DB`, `ON_NEEDLE_MS`, `ECHO_TAIL_MS` (Follower): za częste albo za rzadkie próby, reakcja na podniesioną igłę.
+- `MIN_SCORE`, `MIN_ADVANTAGE` (FingerprintIndex): płyta nierozpoznana albo rozpoznana źle.
 
 ## Ustalenia z dokumentacji (sprawdzone 26.12.2026)
 

@@ -272,7 +272,10 @@ class ListenerTest {
         listenTo(setup, seconds(0, 30) + noise(40) + song + song)
         passUntil(60_000) { setup.player.calls.last() == "pause" && setup.playback.isSettled.value }
         setup.player.error = SpotifyException.PremiumRequired()
-        passUntil(60_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.FAILED }
+        passUntil(60_000) {
+            setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.FAILED &&
+                setup.listener.following.value == FollowUi.HELD
+        }
         setup.player.error = null
         repeat(90) {
             advanceTimeBy(1_000)
