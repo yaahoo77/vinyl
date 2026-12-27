@@ -23,7 +23,7 @@ private const val WATCH_MS = 10_000L
 internal const val TIDY_UP_MS = 5 * 60_000L
 
 /** Tyle mija od wysłania Play do pierwszego dźwięku. Wartość przyjęta bez pomiaru: trzeba ją zmierzyć na telefonie. */
-internal const val SPOTIFY_START_DELAY_MS = 1_000L
+const val SPOTIFY_START_DELAY_MS = 1_000L
 
 /**
  * Krótszej końcówki strony nie ma co doganiać: skończyłaby się, zanim odczyt potwierdzi start, a autoodtwarzanie

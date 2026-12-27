@@ -213,6 +213,7 @@ abstract class Screenshots(private val size: String) {
             onVolume = {},
             onExport = {},
             onImport = {},
+            onCopyJournal = {},
         )
     }
 

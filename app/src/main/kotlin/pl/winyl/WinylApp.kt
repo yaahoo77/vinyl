@@ -59,16 +59,23 @@ class Graph(private val app: Application) {
     val library = Library(Room.databaseBuilder(app, WinylDb::class.java, "winyl.db").build())
     val backup = Backup(scope, library, app.contentResolver)
     val finder = DeviceFinder(spotify, ::phoneNames, localSpotify, ::openSpotify)
-    val playback = Playback(
+    private val player = PhonePlayer(
+        api = spotify,
+        local = localSpotify,
+        isThisPhone = { settings.device.value == null },
+        album = { playback.album },
+        nowMs = SystemClock::elapsedRealtime,
+    )
+    val playback: Playback = Playback(
         scope = scope,
         runner = SessionRunner(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            player = PhonePlayer(spotify, localSpotify, isThisPhone = { settings.device.value == null }),
+            player = player,
             volumeMemory = PrefsVolumeMemory(prefs("lowered_volume")),
             nowMs = SystemClock::elapsedRealtime,
             onSideListened = library::addPlay,
         ),
-        player = spotify,
+        player = player,
         finder = finder,
         settings = settings,
         nowMs = SystemClock::elapsedRealtime,

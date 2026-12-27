@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import pl.winyl.Journal
 import pl.winyl.core.Album
 import pl.winyl.core.Side
 import pl.winyl.core.SpotifyException
@@ -81,6 +82,10 @@ class Playback(
     private val dismissed = MutableStateFlow<SessionState?>(null)
     private var preparing: Job? = null
 
+    /** Ostatnio puszczona płyta. */
+    var album: Album? = null
+        private set
+
     private val sessions = runner.state.scan(PlaybackState.InSession(SessionState.Idle)) { previous, session ->
         val lastActive = session as? SessionState.Active
             // Nowa sesja mogła skończyć się tak szybko, że jej stanu grania nikt nie zobaczył.
@@ -118,6 +123,9 @@ class Playback(
 
     init {
         scope.launch {
+            runner.state.map { it.journalText() }.distinctUntilChanged().collect { Journal.add("sesja: $it") }
+        }
+        scope.launch {
             runner.state.map { it is SessionState.Active && it.mode == Mode.PAUSED }.distinctUntilChanged()
                 .collectLatest { isPaused ->
                     if (isPaused) {
@@ -136,17 +144,19 @@ class Playback(
      */
     fun play(request: PlayRequest) {
         preparing?.cancel()
+        album = request.album
+        Journal.add("puść ${request.album.title}, strona ${request.sides[request.sideIndex].letter}, " +
+            "utwór ${request.trackIndex + 1} od ${request.positionMs / 1_000} s")
         // Telefon był na liście, a mimo to Spotify nie ruszyło.
         val reopenSpotify = (runner.state.value as? SessionState.Ended)?.reason == EndReason.NotStarted
         preparation.value = PlaybackState.Preparing(request)
         startService()
         preparing = scope.launch {
             val problem = try {
-                val trackUri = request.sides[request.sideIndex].tracks[request.trackIndex].uri
-                val device = finder.find(settings.device.value, trackUri, reopenSpotify) {
+                val deviceId = finder.find(settings.device.value, reopenSpotify) {
                     preparation.value = PlaybackState.Preparing(request, isOpeningSpotify = true)
                 }
-                val selection = Selection(request.album, request.sides, request.sideIndex, device.id)
+                val selection = Selection(request.album, request.sides, request.sideIndex, deviceId)
                 runner.start(
                     selection = selection,
                     volumePercent = settings.volumePercent.value,
@@ -162,7 +172,10 @@ class Playback(
             } catch (_: SpotifyNotInstalled) {
                 Problem.SpotifyMissing
             }
-            if (problem != null) runner.end()
+            if (problem != null) {
+                Journal.add("nie puszczę: $problem")
+                runner.end()
+            }
             preparation.value = problem?.let { PlaybackState.NotPrepared(request, it) }
         }
     }
@@ -263,3 +276,10 @@ class Playback(
 }
 
 private val SessionState.isPlaying get() = this is SessionState.Active && mode == Mode.PLAYING
+
+private fun SessionState.journalText(): String = when (this) {
+    SessionState.Idle -> "pusta"
+    is SessionState.Active -> "$mode${problem?.let { ", $it" }.orEmpty()}"
+    is SessionState.SideFinished -> "koniec strony"
+    is SessionState.Ended -> "koniec: $reason"
+}

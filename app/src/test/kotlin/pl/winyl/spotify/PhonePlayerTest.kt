@@ -1,87 +1,101 @@
 package pl.winyl.spotify
 
+import kotlin.math.abs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.winyl.core.Album
+import pl.winyl.core.SpotifyException
 import pl.winyl.core.Track
 import pl.winyl.playback.FakeLocalSpotify
 import pl.winyl.playback.FakePlayer
+import pl.winyl.spotify.PhonePlayer.Companion.PHONE_ID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhonePlayerTest {
-    private val track = Track("t", "Utwór", 200_000)
+    private val tracks = (1..4).map { Track("t$it", "Utwór $it", 200_000) }
+    private val album = Album("a", "spotify:album:a", "Płyta", "Zespół", null, null, tracks)
 
-    /** Telefon, na którym utwór jest o [lateMs] wcześniej, niż mówi serwer, dopóki [seekWorks] go nie przewinie. */
-    private inner class Phone(private val scope: TestScope, var lateMs: Long, private val seekWorks: Boolean = true) {
-        val api = FakePlayer({ scope.currentTime }, listOf(track))
-        val local = FakeLocalSpotify(canWake = true)
-        var isThisPhone = true
-        val player = PhonePlayer(api, local) { isThisPhone }
-        val seeks get() = local.calls.filter { it.startsWith("seek") }
+    private inner class Phone(scope: TestScope, canWake: Boolean = true, isThisPhone: Boolean = true) {
+        val api = FakePlayer({ scope.currentTime }, tracks)
+        val local = FakeLocalSpotify({ scope.currentTime }, listOf(album), canWake)
+        val player = PhonePlayer(api, local, { isThisPhone }, { album }, { scope.currentTime })
+    }
 
-        suspend fun startAt(positionMs: Long) {
-            player.play("p", listOf("t"), positionMs)
-            val startedAtMs = scope.currentTime
-            local.onPlace = {
-                val isMoved = seekWorks && seeks.isNotEmpty()
-                LocalPlace("t", 200_000, positionMs + scope.currentTime - startedAtMs - if (isMoved) 0 else lateMs)
-            }
+    @Test
+    fun `utwór, który ruszył od zera, jest od razu przewinięty do miejsca igły`() = runTest {
+        val phone = Phone(this)
+        val sentAtMs = currentTime
+        phone.player.play(PHONE_ID, listOf("t2", "t3"), 90_000)
+        val (track, positionMs) = phone.local.playing!!
+        assertEquals("t2", track.uri)
+        val needleMs = 89_000 + currentTime - sentAtMs
+        assertTrue("różnica ${positionMs - needleMs} ms", abs(positionMs - needleMs) <= 500)
+        assertTrue("trwało ${currentTime - sentAtMs} ms", currentTime - sentAtMs < 3_000)
+        assertEquals("Web API nie bierze w tym udziału", emptyList<String>(), phone.api.calls)
+    }
+
+    @Test
+    fun `stan pochodzi z telefonu, a nie z serwera`() = runTest {
+        val phone = Phone(this)
+        phone.player.play(PHONE_ID, listOf("t1"), 1_000)
+        phone.api.error = SpotifyException.NoNetwork(Exception())
+        val state = phone.player.state()!!
+        assertTrue(state.isPlaying)
+        assertEquals("t1", state.track!!.uri)
+        assertEquals(PHONE_ID, state.device!!.id)
+        phone.player.pause(PHONE_ID)
+        assertFalse(phone.player.state()!!.isPlaying)
+    }
+
+    @Test
+    fun `strona w innej kolejności niż album przeskakuje do swojego następnego utworu`() = runTest {
+        val phone = Phone(this)
+        phone.player.play(PHONE_ID, listOf("t1", "t3"), 190_000)
+        repeat(5) {
+            advanceTimeBy(5_000)
+            phone.player.state()
         }
+        assertEquals("t3", phone.local.playing!!.first.uri)
     }
 
     @Test
-    fun `utwór zaczęty od zera jest przewijany od razu po starcie`() = runTest {
-        val phone = Phone(this, lateMs = 90_000)
-        phone.startAt(90_000)
-        advanceTimeBy(1_000)
-        assertEquals(91_000L, phone.player.state()!!.progressMs)
-        assertEquals(listOf("seek 91000"), phone.seeks)
-        advanceTimeBy(5_000)
-        phone.player.state()
-        assertEquals("dobrze ustawionego utworu już nie rusza", 1, phone.seeks.size)
+    fun `następny utwór tej samej strony gra bez dotykania`() = runTest {
+        val phone = Phone(this)
+        phone.player.play(PHONE_ID, listOf("t1", "t2"), 190_000)
+        val calls = phone.local.calls.size
+        repeat(5) {
+            advanceTimeBy(5_000)
+            phone.player.state()
+        }
+        assertEquals("t2", phone.local.playing!!.first.uri)
+        assertEquals(calls, phone.local.calls.size)
     }
 
     @Test
-    fun `nieudane przewinięcie jest ponawiane`() = runTest {
-        val phone = Phone(this, lateMs = 90_000, seekWorks = false)
-        phone.startAt(90_000)
-        phone.player.state()
-        assertEquals(listOf("seek 90000", "seek 90700", "seek 91400"), phone.seeks)
+    fun `gdy Spotify nie da się obudzić, start jest błędem, a zgaszone Spotify nie udaje grania`() = runTest {
+        val phone = Phone(this)
+        phone.player.play(PHONE_ID, listOf("t1"), 1_000)
+        phone.local.canWake = false
+        assertNull(phone.player.state())
+        val error = runCatching { phone.player.play(PHONE_ID, listOf("t1"), 1_000) }.exceptionOrNull()
+        assertTrue(error is SpotifyException.DeviceUnavailable)
     }
 
     @Test
-    fun `dobre miejsce, inny utwór i inne urządzenie zostają w spokoju`() = runTest {
-        val good = Phone(this, lateMs = 500)
-        good.startAt(90_000)
-        good.player.state()
-        assertEquals(0, good.seeks.size)
-
-        val other = Phone(this, lateMs = 0)
-        other.startAt(90_000)
-        other.local.onPlace = { LocalPlace("inny", 100_000, 5_000) }
-        other.player.state()
-        assertEquals(0, other.seeks.size)
-
-        val speaker = Phone(this, lateMs = 90_000).apply { isThisPhone = false }
-        speaker.startAt(90_000)
-        speaker.player.state()
-        assertEquals(emptyList<String>(), speaker.local.calls)
-    }
-
-    @Test
-    fun `użytkownik może sam przewinąć, zanim dowie się o tym serwer`() = runTest {
-        val phone = Phone(this, lateMs = 0)
-        phone.startAt(90_000)
+    fun `inne urządzenia dalej idą przez Web API`() = runTest {
+        val phone = Phone(this, isThisPhone = false)
+        phone.player.play("głośnik", listOf("t1"), 1_000)
+        phone.player.setVolume("głośnik", 30)
         phone.player.state()
-        phone.lateMs = 60_000
-        phone.player.state()
-        assertEquals("jeden odczyt to za mało", 0, phone.seeks.size)
-        advanceTimeBy(5_000)
-        phone.player.state()
-        assertEquals(1, phone.seeks.size)
+        assertEquals(listOf("play", "volume 30"), phone.api.calls)
+        assertEquals(emptyList<String>(), phone.local.calls)
     }
 }

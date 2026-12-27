@@ -9,63 +9,44 @@ import pl.winyl.ui.DeviceItem
 class SpotifyNotInstalled : Exception("Aplikacja Spotify nie jest zainstalowana")
 
 /**
- * Szuka urządzenia do grania. Telefon jest na liście tylko wtedy, gdy Spotify jest na ekranie albo gra, dlatego
- * w razie potrzeby budzi je [local], a gdy to zawiedzie, otwiera [openSpotify] (false: nie jest zainstalowane).
+ * Szuka urządzenia do grania. Na tym telefonie wystarczy obudzić Spotify przez [local]. Gdy to zawiedzie, zostaje
+ * Web API, które widzi telefon tylko wtedy, gdy Spotify jest na ekranie albo gra, więc trzeba je otworzyć
+ * ([openSpotify], false: nie jest zainstalowane).
  */
 class DeviceFinder(
-    private val player: SpotifyPlayer,
+    private val api: SpotifyPlayer,
     private val phoneNames: () -> List<String>,
     private val local: LocalSpotify,
     private val openSpotify: () -> Boolean,
 ) {
-    /** Budzi Spotify zawczasu, póki ekran jest widoczny: z tła Android nie pozwoliłby go otworzyć. */
+    /** Robi to samo co [find], ale zawczasu, póki ekran jest widoczny: z tła Android nie pozwoliłby otworzyć Spotify. */
     suspend fun prepare(chosen: DeviceItem?) {
-        if (chosen == null && local.wake()) return
-        val devices = player.devices()
-        if (chosen != null) known(chosen, devices)
-        else if (thisPhone(devices) == null) open()
+        find(chosen) {}
     }
 
     /**
-     * [trackUri] zagra przez chwilę, jeśli bez tego Spotify nie zgłosi telefonu. [reopen]: telefon może być na
-     * liście, chociaż Spotify śpi i nie reaguje, więc trzeba je obudzić mimo to.
+     * Identyfikator urządzenia. [reopen]: telefon może być na liście, chociaż Spotify śpi i nie reaguje, więc trzeba
+     * je otworzyć mimo to.
      */
-    suspend fun find(
-        chosen: DeviceItem?,
-        trackUri: String,
-        reopen: Boolean = false,
-        onOpeningSpotify: () -> Unit,
-    ): Device {
-        val devices = player.devices()
-        if (chosen != null) return known(chosen, devices)
-        if (!reopen) thisPhone(devices)?.let { return it }
+    suspend fun find(chosen: DeviceItem?, reopen: Boolean = false, onOpeningSpotify: () -> Unit): String {
+        if (chosen != null) {
+            val devices = api.devices()
+            // Spotify nie gwarantuje stałych identyfikatorów, nazwa zmienia się rzadziej.
+            val device = devices.find { it.id == chosen.id } ?: devices.find { it.name == chosen.name }
+            return device?.id ?: throw SpotifyException.DeviceUnavailable()
+        }
         if (local.wake()) {
             local.becomeActive()
-            if (!reopen) waitForPhone(limitMs = 3_000)?.let { return it }
-            local.play(trackUri)
-            waitForPhone(limitMs = 8_000)?.let { return it }
-            local.pause()
+            return PhonePlayer.PHONE_ID
         }
-        return open(onOpeningSpotify)
-    }
-
-    private fun known(chosen: DeviceItem, devices: List<Device>): Device =
-        // Spotify nie gwarantuje stałych identyfikatorów, nazwa zmienia się rzadziej.
-        devices.find { it.id == chosen.id } ?: devices.find { it.name == chosen.name }
-            ?: throw SpotifyException.DeviceUnavailable()
-
-    private suspend fun open(onOpeningSpotify: () -> Unit = {}): Device {
+        if (!reopen) thisPhone(api.devices())?.let { return it.id }
         if (!openSpotify()) throw SpotifyNotInstalled()
         onOpeningSpotify()
-        return waitForPhone(limitMs = 30_000) ?: throw SpotifyException.DeviceUnavailable()
-    }
-
-    private suspend fun waitForPhone(limitMs: Long): Device? {
-        repeat((limitMs / RETRY_MS).toInt()) {
+        repeat(ATTEMPTS) {
             delay(RETRY_MS)
-            thisPhone(player.devices())?.let { return it }
+            thisPhone(api.devices())?.let { return it.id }
         }
-        return null
+        throw SpotifyException.DeviceUnavailable()
     }
 
     fun thisPhone(devices: List<Device>): Device? {
@@ -77,6 +58,7 @@ class DeviceFinder(
     }
 
     private companion object {
-        const val RETRY_MS = 1_000L
+        const val ATTEMPTS = 15
+        const val RETRY_MS = 2_000L
     }
 }

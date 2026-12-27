@@ -2,6 +2,8 @@ package pl.winyl.ui
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -40,6 +42,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import pl.winyl.Journal
 import pl.winyl.Graph
 
 private const val START = "start"
@@ -349,6 +352,10 @@ fun Navigation(graph: Graph) {
                                 if (graph.listener.isLearning) graph.listener.stop()
                                 openFile.launch(ZIP_TYPES)
                             }
+                        },
+                        onCopyJournal = {
+                            val clip = ClipData.newPlainText("Dziennik Winyla", Journal.text())
+                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
                         },
                     )
                 }

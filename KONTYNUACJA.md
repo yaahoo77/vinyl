@@ -111,9 +111,12 @@ Znane ograniczenia: gdy Spotify jest głośniejsze od płyty, zatrzymanie widać
 ### Budzenie Spotify na telefonie
 
 - Pierwszy test na telefonie (27.12.2026): Spotify nie dawało się uruchomić zaraz po „Słuchaj”. Web API widzi telefon tylko wtedy, gdy Spotify jest na ekranie albo gra.
-- Od 3.2 budzi je `AppRemote` (biblioteka App Remote 0.8.0, `app/libs`, z github.com/spotify/android-sdk). Granie dalej idzie przez Web API. Gdy budzenie zawiedzie, zostaje stare otwieranie na ekranie, a powód widać w Ustawieniach.
+- Od 3.4 Spotify na tym telefonie jest sterowane wyłącznie przez App Remote (biblioteka 0.8.0, `app/libs`, z github.com/spotify/android-sdk): `AppRemote` łączy się z aplikacją, a `PhonePlayer` udostępnia ją sesji jako urządzenie `ten-telefon`. Web API zostaje do wyszukiwania, do innych urządzeń i jako zapas, gdy budzenie zawiedzie.
+- Powód: w 3.2 i 3.3, gdy granie szło przez Web API, utwór zaczynał się na telefonie od 0:00, a serwer podawał miejsce z polecenia albo twierdził, że nic nie gra.
+- App Remote nie przyjmuje listy utworów. `PhonePlayer` puszcza album od utworu (`skipToIndex`), po starcie przewija do miejsca igły i sprawdza wynik, a końca strony pilnuje sesja.
+- Głośność to głośność multimediów telefonu (`AudioManager`).
+- `Journal` zapisuje w pamięci polecenia i odpowiedzi. Użytkownik kopiuje go w Ustawieniach („Skopiuj dziennik”). Od niego zaczynać każdą poprawkę zamiast zgadywać.
 - Wymaga wpisania w panelu Spotify pakietu `pl.winyl` i SHA-1 klucza: `F7:13:AA:D7:8C:D1:E8:48:46:B5:0F:E1:FF:64:D6:9D:89:14:35:C8`.
-- Budzenie działa na telefonie użytkownika, ale Spotify zaczynało utwór od 0:00 mimo `position_ms`, a Web API podawało miejsce z polecenia. Od 3.3 `PhonePlayer` porównuje Web API z App Remote i przewija telefon.
 - Niesprawdzone: czy budzenie działa przy zgaszonym ekranie (Spotify zaleca łączenie się z widocznej aplikacji).
 
 ## Co dalej

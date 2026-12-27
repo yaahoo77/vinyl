@@ -64,11 +64,11 @@ class Listener(
         mutableLearning.value = null
         mutableFollowing.value = null
         useMicrophone({ mutableListening.value = it?.let(ListenUi::Failed) ?: ListenUi.Preparing }) {
-            playback.silence()
             playback.prepareDevice()?.let {
                 mutableListening.value = ListenUi.SpotifyFailed(it)
                 return@useMicrophone
             }
+            playback.silence()
             val known = withContext(worker) { library.knownSides() }
             mutableListening.value = ListenUi.Waiting
             val watch = RecordWatch(library, playback, known, worker, nowMs) { listening, following ->

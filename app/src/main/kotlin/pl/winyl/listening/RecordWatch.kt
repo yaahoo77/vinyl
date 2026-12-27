@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import pl.winyl.Journal
 import pl.winyl.core.listening.FollowAction
 import pl.winyl.core.listening.FollowStatus
 import pl.winyl.core.listening.Follower
@@ -102,6 +103,7 @@ internal class RecordWatch(
             return true
         }
         if (action != null) {
+            Journal.add("płyta: $action, Spotify: $place")
             // Obliczenia trwają do ok. 1 s i w tym czasie użytkownik mógł wstrzymać muzykę albo ją przejąć.
             val current = place(sound.endedAtMs) ?: return true
             when {

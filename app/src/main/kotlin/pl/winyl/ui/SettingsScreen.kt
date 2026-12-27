@@ -57,6 +57,7 @@ fun SettingsScreen(
     onVolume: (Int) -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onCopyJournal: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FullScreen(modifier) {
@@ -74,6 +75,11 @@ fun SettingsScreen(
             if (ui.login.isLoggedIn) Devices(ui, onDevice, onRefreshDevices)
             Volume(ui.volumePercent, onVolume)
             Backup(ui.backup, onExport, onImport)
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Gdy coś nie działa")
+                SecondaryText("Dziennik mówi, co Winyl kazał Spotify i co z tego wyszło. Nie ma w nim haseł ani dźwięku.")
+                NeutralButton("Skopiuj dziennik", onCopyJournal, Modifier.fillMaxWidth())
+            }
         }
     }
 }

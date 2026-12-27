@@ -136,6 +136,7 @@ class ScreenTest {
             onVolume = { calls += "głośność $it" },
             onExport = { calls += "eksport" },
             onImport = { calls += "import" },
+            onCopyJournal = { calls += "dziennik" },
         )
     }
 
