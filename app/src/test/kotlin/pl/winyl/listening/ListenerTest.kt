@@ -265,6 +265,72 @@ class ListenerTest {
     }
 
     @Test
+    fun `błąd, którego czas nie naprawi, czeka na użytkownika`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, seconds(0, 30) + noise(40) + song + song)
+        passUntil(60_000) { setup.player.calls.last() == "pause" && setup.playback.isSettled.value }
+        setup.player.error = SpotifyException.PremiumRequired()
+        passUntil(60_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.FAILED }
+        setup.player.error = null
+        repeat(90) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        assertEquals(FollowUi.HELD, setup.listener.following.value)
+        assertEquals(1, setup.plays())
+
+        setup.listener.sync()
+        passUntil(40_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.PLAYING }
+    }
+
+    @Test
+    fun `synchronizacja na żądanie ucisza Spotify i puszcza je od miejsca igły`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, song)
+        setup.listener.sync()
+        passUntil(5_000) { setup.player.calls.last() == "pause" }
+        passUntil(40_000) { setup.plays() == 2 && setup.listener.following.value == FollowUi.TOGETHER }
+    }
+
+    @Test
+    fun `muzyka włączona w Spotify po końcu strony zostaje w spokoju`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, song + noise(60) + song)
+        passUntil(150_000) { setup.playback.snapshot().toPlayerUi()?.status == PlayerStatus.SIDE_FINISHED }
+        repeat(45) {
+            advanceTimeBy(1_000)
+            runCurrent()
+        }
+        // Mikrofon słyszy teraz album, który użytkownik puścił sam.
+        setup.player.play("p", listOf("t1", "t2"), 0)
+        val calls = setup.player.calls.size
+        passUntil(60_000) { !setup.listener.isMicOn.value }
+        assertNull(setup.listener.following.value)
+        assertEquals(calls, setup.player.calls.size)
+    }
+
+    @Test
+    fun `muzyka wznowiona w Spotify, gdy płyta milczy, należy do użytkownika`() = runTest {
+        library.save(album, plan)
+        val setup = Setup(this)
+        learnSide(setup)
+        listenTo(setup, seconds(0, 40))
+        passUntil(60_000) { setup.player.calls.last() == "pause" && setup.playback.isSettled.value }
+        advanceTimeBy(2_000)
+        runCurrent()
+        setup.player.resume("p")
+        passUntil(60_000) { !setup.listener.isMicOn.value }
+        assertEquals("resume", setup.player.calls.last())
+        assertEquals(PlayerStatus.PLAYING, setup.playback.snapshot().toPlayerUi()!!.status)
+    }
+
+    @Test
     fun `strona usunięta z kolekcji w trakcie słuchania już nie zagra`() = runTest {
         library.save(album, plan)
         val setup = Setup(this)

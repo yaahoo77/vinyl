@@ -71,6 +71,8 @@ class Playback(
     private val nowMs: () -> Long,
     private val findRecord: suspend (albumId: String) -> Record?,
     private val startService: () -> Unit,
+    /** Mikrofon pilnuje płyty i sam wie, kiedy słuchanie się skończyło. */
+    private val isFollowed: () -> Boolean = { false },
 ) {
     /** Null: o stanie decyduje sesja. */
     private val preparation = MutableStateFlow<PlaybackState?>(null)
@@ -120,7 +122,7 @@ class Playback(
                 .collectLatest { isPaused ->
                     if (isPaused) {
                         delay(MAX_PAUSE_MS)
-                        runner.end()
+                        if (!isFollowed()) runner.end()
                     }
                 }
         }
@@ -190,6 +192,16 @@ class Playback(
             player.state()?.takeIf { it.isPlaying }?.device?.let { player.pause(it.id) }
         } catch (_: SpotifyException) {
             return
+        }
+    }
+
+    /** Czy w Spotify gra muzyka, której nie puściła ta aplikacja. Bez sieci: nie wiadomo, więc false. */
+    suspend fun isUserPlaying(): Boolean {
+        if (runner.state.value is SessionState.Active) return false
+        return try {
+            player.state()?.isPlaying == true
+        } catch (_: SpotifyException) {
+            false
         }
     }
 

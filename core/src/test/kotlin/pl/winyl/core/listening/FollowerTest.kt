@@ -335,6 +335,29 @@ class FollowerTest {
     }
 
     @Test
+    fun `gdy Spotify nie moze dogonic plyty, milknie najwyzej raz na minute`() {
+        val follower = Follower(shelf)
+        val audio = records[LONG].fromTurntable.copyOf(250 * SAMPLE_RATE)
+        val pauses = mutableListOf<Int>()
+        var playingSince: Int? = null
+        audio.chunks(SAMPLE_RATE).forEachIndexed { i, part ->
+            val isPlaying = playingSince.let { it != null && i > it + 2 }
+            // Zawsze 20 s przed igłą, jak przy utworze na płycie dłuższym niż w Spotify.
+            val place = if (isPlaying) SpotifyPlace.Playing(LONG.toLong(), 20_000L + 1000 * i) else SpotifyPlace.Silent
+            when (follower.add(part, place)) {
+                is FollowAction.Play -> playingSince = i
+                FollowAction.Pause -> {
+                    pauses += i
+                    playingSince = null
+                }
+                else -> Unit
+            }
+        }
+        assertTrue("$pauses", pauses.size in 2..4)
+        assertTrue("$pauses", pauses.zipWithNext { a, b -> b - a }.all { it >= 60 })
+    }
+
+    @Test
     fun `nieznana muzyka nie trzyma mikrofonu dluzej niz 45 min`() {
         val follower = Follower(FingerprintIndex())
         val song = SyntheticSong(909, 60.0).render()

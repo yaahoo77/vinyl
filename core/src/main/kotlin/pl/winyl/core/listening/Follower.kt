@@ -123,6 +123,7 @@ class Follower(private val index: FingerprintIndex) {
     private val loudness = Loudness()
     private var neededDropDb = MIN_DROP_DB
     private var nextCheckAtMs = 0L
+    private var nextMoveAtMs = 0L
     private var nextDropCheckAtMs = 0L
     private var misses = 0
     private var isDoubtful = false
@@ -302,7 +303,9 @@ class Follower(private val index: FingerprintIndex) {
      */
     private fun check(spotify: Line, dropDb: Double): FollowAction? {
         if (needle?.isNear(spotify, MAX_OFFSET_MS) == false) {
-            nextCheckAtMs = nowMs + CHECK_EVERY_MS
+            // Utwór na płycie bywa dłuższy niż w Spotify i wtedy żadna poprawka nie utrzyma ich razem.
+            if (nowMs < nextMoveAtMs) return null
+            nextMoveAtMs = nowMs + CHECK_EVERY_MS
             return probe(spotify)
         }
         if (!recent.isFull) return null

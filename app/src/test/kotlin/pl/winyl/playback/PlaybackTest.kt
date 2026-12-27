@@ -42,7 +42,7 @@ class PlaybackTest {
         val ui: PlayerUi? get() = playback.snapshot().toPlayerUi()
     }
 
-    private fun TestScope.setup(isSpotifyInstalled: Boolean = true): Setup {
+    private fun TestScope.setup(isSpotifyInstalled: Boolean = true, isFollowed: Boolean = false): Setup {
         val context = ApplicationProvider.getApplicationContext<Context>()
         fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
         val player = FakePlayer({ currentTime }, tracks)
@@ -62,6 +62,7 @@ class PlaybackTest {
             nowMs = { currentTime },
             findRecord = { setup.record },
             startService = { setup.serviceStarts++ },
+            isFollowed = { isFollowed },
         )
         setup = Setup(playback, player)
         runCurrent()
@@ -179,6 +180,16 @@ class PlaybackTest {
         pass(2 * MINUTE)
         assertEquals(null, setup.ui)
         assertFalse(setup.playback.isBusy.value)
+    }
+
+    @Test
+    fun `pauzy nie kończy kwadrans, gdy płyty pilnuje mikrofon`() = runTest {
+        val setup = setup(isFollowed = true)
+        setup.playback.play(request)
+        pass(MINUTE)
+        setup.playback.pause()
+        pass(40 * MINUTE)
+        assertEquals(PlayerStatus.PAUSED, setup.ui?.status)
     }
 
     private companion object {

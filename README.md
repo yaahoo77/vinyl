@@ -66,7 +66,7 @@ Strony można uczyć w dowolnej kolejności i powtarzać. Płyta bez nauki dzia�
 
 Po rozpoznaniu płyty telefon może leżeć ze zgaszonym ekranem. Mikrofon słucha dalej, a aplikacja sama:
 
-- sprawdza co ok. 75 s, czy Spotify idzie równo z płytą, i poprawia je, gdy różnica przekracza 10 s,
+- sprawdza co minutę, czy Spotify idzie równo z płytą, i poprawia je, gdy różnica przekracza 10 s,
 - zatrzymuje Spotify po 20 s ciszy, a gdy płyta znów zagra, rozpoznaje ją od nowa: tę samą stronę, drugą albo inną płytę,
 - kończy słuchanie i wyłącza mikrofon po 15 minutach ciszy.
 
@@ -89,6 +89,7 @@ Przyciski w odtwarzaczu:
 - Pauza dłuższa niż 15 minut kończy słuchanie.
 - Dźwięk z mikrofonu nie jest nagrywany ani wysyłany. Na telefonie zostaje tylko odcisk strony (ok. 0,6 MB), z którego nie da się odtworzyć muzyki. Systemowa kopia zapasowa Androida może objąć kolekcję razem z odciskami, ale nigdy logowania.
 - Mikrofon działa przez całe słuchanie, dopóki trwa powiadomienie „Słucham płyty” albo z tytułem albumu. Wyłącza go **Zakończ**, **Stop** w powiadomieniu, przejęcie sterowania w Spotify i 15 minut ciszy.
+- Gdy sam puścisz coś w Spotify, aplikacja oddaje sterowanie i wyłącza mikrofon.
 - Przy stronie wybranej ręcznie mikrofon jest wyłączony, a Spotify gra ją do końca.
 - Gdy rozmowa zabierze mikrofon, Spotify milknie i wraca, gdy mikrofon się zwolni.
 - Bez sieci albo bez urządzenia Spotify aplikacja próbuje ponownie mniej więcej co minutę, dopóki płyta gra.

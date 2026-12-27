@@ -42,18 +42,23 @@ internal class RecordWatch(
     /** Puszczona strona; jej początki utworów przeliczają miejsce w Spotify na czas nauki. */
     private class Target(val sideId: Long, val startsMs: List<Long>, val durationsMs: List<Long>)
 
-    private var follower = Follower(known.index)
+    private val follower = Follower(known.index)
     private var target: Target? = null
     private var shown: FollowStatus? = null
     private var isSyncWanted = false
     private var isPausedByUs = false
+
+    /** Nasza pauza już zadziałała, więc jeśli Spotify znów gra, to wznowił je użytkownik. */
+    private var isPauseDone = false
     private var changingUntilMs = 0L
     private var failedAtMs: Long? = null
+    private var isRetryWanted = false
     private var micBusySinceMs: Long? = null
 
-    /** Użytkownik słyszy, że Spotify nie zgadza się z płytą. */
+    /** Użytkownik słyszy, że Spotify nie zgadza się z płytą, albo chce spróbować ponownie po błędzie. */
     fun sync() {
         isSyncWanted = true
+        isRetryWanted = true
     }
 
     suspend fun run(sound: () -> Flow<Sound>) {
@@ -80,14 +85,13 @@ internal class RecordWatch(
         show(null, FollowUi.MIC_BUSY)
         delay(MIC_RETRY_MS)
         // W dźwięku jest dziura, więc miejsce na płycie trzeba ustalić od nowa.
-        follower = Follower(known.index)
+        isSyncWanted = true
         return true
     }
 
     private suspend fun isOverAfter(sound: Sound): Boolean {
         micBusySinceMs = null
         val place = place(sound.endedAtMs) ?: return true
-        if (place is SpotifyPlace.Playing) isPausedByUs = false
         if (isSyncWanted) {
             isSyncWanted = false
             follower.resync()
@@ -102,9 +106,16 @@ internal class RecordWatch(
             val current = place(sound.endedAtMs) ?: return true
             when {
                 current == SpotifyPlace.Held -> Unit
-                action is FollowAction.Play -> if (!play(action, sound.endedAtMs)) {
-                    playback.end()
-                    return true
+                action is FollowAction.Play -> {
+                    // Mikrofon wziął za płytę muzykę, którą użytkownik sam włączył w Spotify.
+                    if (playback.isUserPlaying()) {
+                        show(null, null)
+                        return true
+                    }
+                    if (!play(action, sound.endedAtMs)) {
+                        playback.end()
+                        return true
+                    }
                 }
                 else -> pause()
             }
@@ -128,8 +139,12 @@ internal class RecordWatch(
             is SessionState.SideFinished -> SpotifyPlace.Silent
             is SessionState.Active -> when (session.mode) {
                 Mode.STARTING -> SpotifyPlace.Changing
-                Mode.PAUSED -> if (isPausedByUs) SpotifyPlace.Silent else return SpotifyPlace.Held
-                Mode.PLAYING -> SpotifyPlace.Playing(
+                Mode.PAUSED -> {
+                    if (!isPausedByUs) return SpotifyPlace.Held
+                    if (playback.isSettled.value) isPauseDone = true
+                    SpotifyPlace.Silent
+                }
+                Mode.PLAYING -> if (isPauseDone) return null else SpotifyPlace.Playing(
                     sideId = target.sideId,
                     learnedMs = lessonPlace(session.positionAt(atMs), target.startsMs, target.durationsMs),
                 )
@@ -147,10 +162,12 @@ internal class RecordWatch(
     private fun afterFailure(problem: Problem?): SpotifyPlace {
         val failedAtMs = failedAtMs ?: nowMs().also { failedAtMs = it }
         val isPassing = when (problem) {
-            null, Problem.NoNetwork, Problem.DeviceUnavailable, Problem.RateLimited -> true
-            else -> false
+            Problem.LoginRequired, Problem.PremiumRequired, Problem.QuotaExceeded, Problem.SpotifyMissing -> false
+            else -> true
         }
-        return if (isPassing && nowMs() - failedAtMs >= RETRY_MS) SpotifyPlace.Silent else SpotifyPlace.Held
+        val mayRetry = isRetryWanted || isPassing && nowMs() - failedAtMs >= RETRY_MS
+        // Po nieudanym starcie sesja może jeszcze zatrzymywać to, co grało wcześniej.
+        return if (mayRetry && !playback.isBusy.value) SpotifyPlace.Silent else SpotifyPlace.Held
     }
 
     /** Zwraca false, gdy tej strony nie ma już w kolekcji. */
@@ -164,7 +181,9 @@ internal class RecordWatch(
         val place = placeOnSide(action.learnedMs, startsMs, durationsMs)
         target = Target(action.sideId, startsMs, durationsMs)
         isPausedByUs = false
+        isPauseDone = false
         failedAtMs = null
+        isRetryWanted = false
         changingUntilMs = nowMs() + COMMAND_MS
         playback.play(
             PlayRequest(
@@ -181,6 +200,7 @@ internal class RecordWatch(
 
     private fun pause() {
         isPausedByUs = true
+        isPauseDone = false
         changingUntilMs = nowMs() + COMMAND_MS
         playback.pause()
     }

@@ -70,6 +70,7 @@ class Graph(private val app: Application) {
         findRecord = { albumId -> library.records.first().find { it.album.id == albumId } },
         // Włączony mikrofon ma już tę usługę, a przy zgaszonym ekranie Android nie pozwoliłby uruchomić jej ponownie.
         startService = { if (!listener.isMicOn.value) SessionService.start(app) },
+        isFollowed = { listener.following.value != null },
     )
     val listener: Listener = Listener(
         scope = scope,

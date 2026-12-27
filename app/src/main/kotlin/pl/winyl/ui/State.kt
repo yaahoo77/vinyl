@@ -158,8 +158,9 @@ data class PlayerUi(
     /** Strona wybrana ręcznie jest nauczona, więc mikrofon może ustalić miejsce na niej. */
     val canListen: Boolean = false,
 ) {
-    /** Mikrofon może działać, ale bez pomocy użytkownika Spotify nie ruszy. */
-    val isStoppedByProblem: Boolean get() = status.isOver && status != PlayerStatus.SIDE_FINISHED
+    /** Bez pomocy użytkownika Spotify nie ruszy, przynajmniej na razie. */
+    val isStoppedByProblem: Boolean
+        get() = status.isOver && status != PlayerStatus.SIDE_FINISHED && (follow == null || follow == FollowUi.HELD)
 
     /** Gdy muzyką steruje mikrofon, a nie ma czego wstrzymać, przycisk pauzy byłby martwy. */
     val canPause: Boolean

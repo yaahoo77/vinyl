@@ -31,6 +31,9 @@ internal const val SPOTIFY_START_DELAY_MS = 1_000L
  */
 private const val MIN_LEFT_TO_PLAY_MS = 5_000L
 
+/** Powrót o tyle do początku strony to nowy odsłuch. */
+private const val SIDE_START_MS = 60_000L
+
 private const val MIN_BACKOFF_MS = 5_000L
 private const val MAX_BACKOFF_MS = 15_000L
 
@@ -147,7 +150,8 @@ internal data class Session(
     private fun start(event: SessionEvent.Start, nowMs: Long): Session {
         val selection = event.selection
         val deviceId = selection.deviceId
-        val previous = (state as? SessionState.Active)?.selection
+        val active = state as? SessionState.Active
+        val previous = active?.selection
         val lastMs = (selection.side.tracks[event.trackIndex].durationMs - 1).coerceAtLeast(0)
         val offsetMs = selection.side.startOf(event.trackIndex) + event.positionMs.coerceIn(0, lastMs)
         val starting = SessionState.Active(selection, Mode.STARTING, offsetMs, nowMs)
@@ -169,7 +173,7 @@ internal data class Session(
             recordStartedAtMs = event.movingSinceMs?.let { it - offsetMs },
             finishedAtMs = null,
             suspected = false,
-            listenedMs = if (previous?.isSameSideAs(selection) == true) listenedMs else 0,
+            listenedMs = if (active?.isContinuedAt(selection, offsetMs, nowMs) == true) listenedMs else 0,
         )
     }
 
@@ -549,6 +553,10 @@ internal data class Session(
         }
     }
 }
+
+/** Czy start na [selection] od [offsetMs] to dalszy ciąg tego samego odsłuchu, a nie strona puszczona od początku. */
+private fun SessionState.Active.isContinuedAt(selection: Selection, offsetMs: Long, nowMs: Long) =
+    this.selection.isSameSideAs(selection) && (offsetMs >= SIDE_START_MS || offsetAt(nowMs) - offsetMs < SIDE_START_MS)
 
 private fun SessionState.Active.playCommand(): Command.Play {
     val position = selection.side.positionAt(offsetMs)

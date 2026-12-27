@@ -1333,13 +1333,27 @@ class SessionRunnerTest {
         assertEquals(emptyList<Char>(), listened)
         advance(30_000)
         assertEquals(listOf('A'), listened)
-        startSide(trackIndex = 0)
+        startSide(trackIndex = 2)
         advance(SIDE_A.durationMs + MINUTE)
         assertEquals(listOf('A'), listened)
         startSide(index = 1)
         advance(SIDE_B.durationMs + MINUTE)
         assertEquals(listOf('A', 'B'), listened)
     }
+
+    @Test
+    fun `strona puszczona drugi raz od poczatku to drugi odsluch, a poprawka w pierwszej minucie nie`() =
+        with(Fixture().playing()) {
+            advance(40_000)
+            startSide(trackIndex = 0)
+            advance(SIDE_A.durationMs / 2 - 30_000)
+            assertEquals(listOf('A'), listened)
+            startSide(trackIndex = 0)
+            advance(SIDE_A.durationMs / 2 - 10_000)
+            assertEquals(listOf('A'), listened)
+            advance(20_000)
+            assertEquals(listOf('A', 'A'), listened)
+        }
 
     @Test
     fun `krotki fragment i przewiniecie nie licza sie jako odsluch`() = with(Fixture().playing(trackIndex = 2)) {

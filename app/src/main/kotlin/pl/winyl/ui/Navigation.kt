@@ -77,7 +77,13 @@ fun Navigation(graph: Graph) {
 
     val login = { graph.login.start(context) }
     val openPlayer = { nav.navigate(PLAYER) { launchSingleTop = true } }
-    val openListen = { nav.navigate(LISTEN) { launchSingleTop = true } }
+    val openListen = {
+        nav.navigate(LISTEN) {
+            // Odtwarzacz zamyka się sam, gdy nie ma czego pokazać, i zabrałby ze sobą ekran słuchania.
+            popUpTo(PLAYER) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
     val ask = rememberPermissions(player) { wish ->
         when (wish) {
             is Wish.Play -> player.play(wish.request, openPlayer)
@@ -215,15 +221,15 @@ fun Navigation(graph: Graph) {
             }
             composable(LISTEN) {
                 val ui by graph.listener.listening.collectAsStateWithLifecycle()
+                // Rozpoznana płyta mogła właśnie zacząć grać, więc trzeba zatrzymać też Spotify.
                 val stop = {
-                    graph.listener.stop()
+                    player.end()
                     nav.back()
                 }
                 // Najpierw zamknięcie, bo inaczej powrót na Start odtworzyłby ten ekran razem z nim.
                 val leaveTo = { tab: Tab ->
-                    graph.listener.stop()
+                    player.end()
                     nav.popBackStack(LISTEN, inclusive = true)
-                    nav.popBackStack(PLAYER, inclusive = true)
                     nav.openTab(tab)
                 }
                 BackHandler(onBack = stop)
@@ -233,11 +239,7 @@ fun Navigation(graph: Graph) {
                     // Rozpoznana płyta za chwilę zacznie grać; bez niej nie ma tu czego pokazać.
                     LaunchedEffect(Unit) {
                         withTimeoutOrNull(1_000) { player.ui.first { it != null } }?.let {
-                            nav.navigate(PLAYER) {
-                                popUpTo(LISTEN) { inclusive = true }
-                                // „Zsynchronizuj” otwiera ten ekran z odtwarzacza, który nadal czeka pod spodem.
-                                launchSingleTop = true
-                            }
+                            nav.navigate(PLAYER) { popUpTo(LISTEN) { inclusive = true } }
                         } ?: nav.popBackStack(LISTEN, inclusive = true)
                     }
                 } else {
@@ -248,7 +250,7 @@ fun Navigation(graph: Graph) {
                         onAdd = { leaveTo(Tab.ADD) },
                         onCollection = { leaveTo(Tab.COLLECTION) },
                         onAlbum = { id ->
-                            graph.listener.stop()
+                            player.end()
                             nav.navigate("album/$id") { popUpTo(LISTEN) { inclusive = true } }
                         },
                         onOpenAppSettings = context::openAppSettings,
@@ -317,7 +319,7 @@ fun Navigation(graph: Graph) {
                         onWrongRecord = { leaveTo(Tab.COLLECTION) },
                         onAdd = { leaveTo(Tab.ADD) },
                         onNextSide = player.playback::playNextSide,
-                        onRetry = player.playback::retry,
+                        onRetry = { if (ui.follow == null) player.playback.retry() else graph.listener.sync() },
                         onLogin = login,
                         onOpenInSpotify = { player.albumId?.let(context::openInSpotify) },
                     )
@@ -344,7 +346,7 @@ fun Navigation(graph: Graph) {
                         onExport = { saveFile.launch("winyl-kolekcja.zip") },
                         onImport = {
                             interruptLearning {
-                                graph.listener.stop()
+                                if (graph.listener.isLearning) graph.listener.stop()
                                 openFile.launch(ZIP_TYPES)
                             }
                         },

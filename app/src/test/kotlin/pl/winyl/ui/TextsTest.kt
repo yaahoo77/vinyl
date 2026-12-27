@@ -101,8 +101,9 @@ class TextsTest {
     }
 
     @Test
-    fun `kłopot ze Spotify jest ważniejszy od tego, co słyszy mikrofon`() {
+    fun `kłopot ze Spotify widać, dopóki aplikacja nie spróbuje ponownie`() {
         val failed = Mocks.player.copy(status = PlayerStatus.FAILED, problem = Problem.NoNetwork)
-        assertEquals(problemText(Problem.NoNetwork), statusText(failed.copy(follow = FollowUi.RECOGNIZING)))
+        assertEquals(problemText(Problem.NoNetwork), statusText(failed.copy(follow = FollowUi.HELD)))
+        assertEquals("Rozpoznaję płytę.", statusText(failed.copy(follow = FollowUi.RECOGNIZING)))
     }
 }
