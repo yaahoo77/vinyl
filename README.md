@@ -52,7 +52,7 @@ APK jest podpisany kluczem z pliku `C:\Users\<nazwa>\.android\debug.keystore`. Z
 3. Na ekranie płyty puść stronę w chwili, gdy opuszczasz igłę. Żeby zacząć w środku strony, dotknij utworu.
 4. Przy pierwszym graniu Android zapyta o powiadomienia. Bez zgody aplikacja działa, ale nie zobaczysz powiadomienia z przyciskiem Stop.
 
-Spotify na telefonie budzi się w tle samo, nie trzeba go otwierać. Za pierwszym razem zapyta o zgodę. Jeśli to się nie uda, Winyl otworzy je na ekranie, a powód pokaże w Ustawieniach pod listą urządzeń.
+Spotify na telefonie budzi się w tle samo, nie trzeba go otwierać. Jeśli to się nie uda, Winyl otworzy je na ekranie: gdy Spotify zapyta o zgodę na sterowanie, zgódź się i wróć do Winyla. Powód pokaże w Ustawieniach pod listą urządzeń.
 
 ## 5. Nauka i rozpoznawanie
 

@@ -4,7 +4,7 @@ Plik dla Claude w nowej rozmowie. Wymagania użytkownika: `docs/opis.txt` (obowi
 
 ## Stan
 
-**Wszystkie trzy etapy są zbudowane**, po code review: 264 testy `core` i 148 testów `app` przechodzi, APK `winyl-3.4.apk` oddany 27.12.2026. Etap 1 działa u użytkownika na telefonie (potwierdził ogólnie). Etap 3 powstał na jego prośbę przed próbą etapu 2 z gramofonem.
+**Wszystkie trzy etapy są zbudowane**, po code review: 264 testy `core` i 151 testów `app` przechodzi, APK `winyl-3.5.apk` oddany 27.12.2026. Etap 1 działa u użytkownika na telefonie (potwierdził ogólnie). Etap 3 powstał na jego prośbę przed próbą etapu 2 z gramofonem.
 
 Testy idą na JVM i w Robolectric, na sztucznym dźwięku. **Nie sprawdzone: mikrofon, nauka, rozpoznawanie i pilnowanie na prawdziwym telefonie i prawdziwych płytach.**
 
@@ -116,6 +116,8 @@ Znane ograniczenia: gdy Spotify jest głośniejsze od płyty, zatrzymanie widać
 - App Remote nie przyjmuje listy utworów. `PhonePlayer` puszcza album od utworu (`skipToIndex`), po starcie przewija do miejsca igły i sprawdza wynik, a końca strony pilnuje sesja.
 - Głośność to głośność multimediów telefonu (`AudioManager`).
 - `Journal` zapisuje w pamięci polecenia i odpowiedzi. Użytkownik kopiuje go w Ustawieniach („Skopiuj dziennik”). Od niego zaczynać każdą poprawkę zamiast zgadywać.
+- Dziennik z 3.4: `connect` nie wołał ani `onConnected`, ani `onFailure`. Pasuje do zgłoszenia spotify/android-sdk #361: nowszy Android blokuje ekran zgody, który Spotify otwiera z tła. Dlatego od 3.5 zakres `app-remote-control` jest w zwykłym logowaniu (`SpotifyAuth.SCOPES`; konto połączone starszą wersją trzeba połączyć ponownie), łączenie w tle idzie z `showAuthView(false)`, a z pytaniem o zgodę dopiero, gdy Spotify jest na ekranie (`DeviceFinder.open`). Czy to wystarcza na telefonie użytkownika: niesprawdzone.
+- Zapas przez Web API przewija utwór drugim poleceniem po 1,5 s.
 - Wymaga wpisania w panelu Spotify pakietu `pl.winyl` i SHA-1 klucza: `F7:13:AA:D7:8C:D1:E8:48:46:B5:0F:E1:FF:64:D6:9D:89:14:35:C8`.
 - Niesprawdzone: czy budzenie działa przy zgaszonym ekranie (Spotify zaleca łączenie się z widocznej aplikacji).
 
