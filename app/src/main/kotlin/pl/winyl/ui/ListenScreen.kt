@@ -33,7 +33,7 @@ fun ListenScreen(
             }
             ListenUi.Preparing -> Step(
                 title = "Przygotowuję Spotify",
-                details = listOf("Za chwilę włączę mikrofon. Jeśli otworzy się Spotify, wróć tutaj."),
+                details = listOf("Za chwilę włączę mikrofon. Jeśli otworzy się Spotify, zgódź się na sterowanie i wróć tutaj."),
                 modifier = step,
                 isWorking = true,
             ) {

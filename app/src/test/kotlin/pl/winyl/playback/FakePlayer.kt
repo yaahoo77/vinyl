@@ -29,6 +29,12 @@ class FakePlayer(private val nowMs: () -> Long = { 0 }, private val tracks: List
         return devices
     }
 
+    private val playing: Track?
+        get() {
+            var offset = (pausedAtMs ?: nowMs()) - startedAtMs
+            return queue.find { track -> (offset < track.durationMs).also { offset -= track.durationMs } }
+        }
+
     override suspend fun state(): PlaybackState? {
         error?.let { throw it }
         var offset = (pausedAtMs ?: nowMs()) - startedAtMs
@@ -52,7 +58,9 @@ class FakePlayer(private val nowMs: () -> Long = { 0 }, private val tracks: List
     }
 
     override suspend fun pause(deviceId: String) = call("pause") { pausedAtMs = nowMs() }
-    override suspend fun seek(deviceId: String, positionMs: Long) = error("Etap 1 nie przewija")
+    override suspend fun seek(deviceId: String, positionMs: Long) = call("seek") {
+        startedAtMs = nowMs() - queue.takeWhile { it != playing }.sumOf { it.durationMs } - positionMs
+    }
     override suspend fun setVolume(deviceId: String, percent: Int) = call("volume $percent") { volume = percent }
     override suspend fun disableShuffle(deviceId: String) = call("shuffle off") {}
     override suspend fun disableRepeat(deviceId: String) = call("repeat off") {}

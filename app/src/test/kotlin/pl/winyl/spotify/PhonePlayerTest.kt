@@ -90,6 +90,14 @@ class PhonePlayerTest {
     }
 
     @Test
+    fun `gdy zostaje samo Web API, telefon jest przewijany przez serwer`() = runTest {
+        val phone = Phone(this, canWake = false)
+        phone.player.play("p", listOf("t2"), 90_000)
+        assertEquals(listOf("play", "seek"), phone.api.calls)
+        assertEquals(90_500L, phone.api.state()!!.progressMs)
+    }
+
+    @Test
     fun `inne urządzenia dalej idą przez Web API`() = runTest {
         val phone = Phone(this, isThisPhone = false)
         phone.player.play("głośnik", listOf("t1"), 1_000)

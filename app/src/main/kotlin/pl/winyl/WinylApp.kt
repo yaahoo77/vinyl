@@ -41,6 +41,12 @@ class WinylApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = Graph(this)
+        val spotify = try {
+            packageManager.getPackageInfo("com.spotify.music", 0).versionName
+        } catch (_: PackageManager.NameNotFoundException) {
+            "brak"
+        }
+        Journal.add("Winyl ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.SDK_INT}, ${Build.MODEL}, Spotify $spotify")
     }
 }
 

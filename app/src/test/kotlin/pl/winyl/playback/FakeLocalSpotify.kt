@@ -15,6 +15,8 @@ class FakeLocalSpotify(
     private val albums: List<Album> = emptyList(),
     var canWake: Boolean = false,
     private val loadMs: Long = 700,
+    /** Użytkownik zgodzi się na sterowanie, gdy Spotify o to zapyta. */
+    private val willAgree: Boolean = false,
 ) : LocalSpotify {
     val calls = mutableListOf<String>()
     override var volumePercent = 80
@@ -35,8 +37,12 @@ class FakeLocalSpotify(
         }
     val isPlaying get() = pausedAtMs == null && playing != null
 
-    override suspend fun wake(limitMs: Long): Boolean {
+    override suspend fun wake(askUser: Boolean): Boolean {
         delay(50)
+        if (askUser) {
+            calls += "ask"
+            canWake = canWake || willAgree
+        }
         return canWake
     }
 

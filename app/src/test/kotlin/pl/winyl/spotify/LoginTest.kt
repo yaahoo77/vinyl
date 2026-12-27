@@ -54,6 +54,14 @@ class LoginTest {
     }
 
     @Test
+    fun `konto połączone przed dodaniem nowych zgód trzeba połączyć ponownie`() = runBlocking {
+        fun login() = Login(auth, prefs, CoroutineScope(Dispatchers.Unconfined), flowOf(true))
+        assertFalse(login().state.first().isLoggedIn)
+        prefs.edit().putString("scopes", SpotifyAuth.SCOPES).commit()
+        assertTrue(login().state.first().isLoggedIn)
+    }
+
+    @Test
     fun `odmowa na stronie Spotify kończy logowanie`() {
         val login = newLogin()
         val state = startedState(login)

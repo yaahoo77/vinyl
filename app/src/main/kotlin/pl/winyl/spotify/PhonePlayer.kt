@@ -33,11 +33,11 @@ class PhonePlayer(
     private var lastLogged = ""
 
     override suspend fun devices(): List<Device> =
-        if (isThisPhone() && local.wake(WAKE_LIMIT_MS)) listOf(phone()) else api.devices()
+        if (isThisPhone() && local.wake()) listOf(phone()) else api.devices()
 
     override suspend fun state(): PlaybackState? {
         if (isLocal == false || !isThisPhone() && isLocal == null) return api.state()
-        if (!local.wake(WAKE_LIMIT_MS)) return if (isLocal == true) null else api.state()
+        if (!local.wake()) return if (isLocal == true) null else api.state()
         val state = local.state() ?: return null
         log(state)
         if (isLocal == true && state.isPlaying) keepOrder(state)
@@ -54,8 +54,12 @@ class PhonePlayer(
     override suspend fun play(deviceId: String, trackUris: List<String>, positionMs: Long) {
         val sentAtMs = nowMs()
         isLocal = deviceId == PHONE_ID
-        if (deviceId != PHONE_ID) return api.play(deviceId, trackUris, positionMs)
-        if (!local.wake(WAKE_LIMIT_MS)) throw SpotifyException.DeviceUnavailable()
+        if (deviceId != PHONE_ID) {
+            api.play(deviceId, trackUris, positionMs)
+            if (isThisPhone()) seekOnServer(deviceId) { positionMs - SPOTIFY_START_DELAY_MS + nowMs() - sentAtMs }
+            return
+        }
+        if (!local.wake()) throw SpotifyException.DeviceUnavailable()
         side = trackUris
         start(trackUris.first())
         // Sesja prosi o miejsce, w którym igła będzie po typowym opóźnieniu startu. Tu widać, kiedy naprawdę ruszyło.
@@ -82,7 +86,7 @@ class PhonePlayer(
     }
 
     private suspend fun command(send: suspend () -> Unit) {
-        if (!local.wake(WAKE_LIMIT_MS)) throw SpotifyException.DeviceUnavailable()
+        if (!local.wake()) throw SpotifyException.DeviceUnavailable()
         send()
     }
 
@@ -97,6 +101,16 @@ class PhonePlayer(
         }
         local.playTrack(trackUri)
         if (!waitFor(track ?: Track(trackUri, "", 0))) throw SpotifyException.DeviceUnavailable()
+    }
+
+    /** Zapas na wypadek, gdy Spotify nie dało się obudzić: na telefonie Web API zaczyna utwór od zera. */
+    private suspend fun seekOnServer(deviceId: String, expectedMs: () -> Long) {
+        delay(SERVER_START_MS)
+        try {
+            api.seek(deviceId, expectedMs())
+        } catch (e: SpotifyException) {
+            Journal.add("przewijanie przez serwer: ${e.message}")
+        }
     }
 
     private suspend fun waitFor(track: Track): Boolean {
@@ -154,9 +168,9 @@ class PhonePlayer(
 
     companion object {
         const val PHONE_ID = "ten-telefon"
-        private const val WAKE_LIMIT_MS = 5_000L
         private const val START_LIMIT_MS = 6_000L
         private const val POLL_MS = 250L
+        private const val SERVER_START_MS = 1_500L
         private const val SEEK_ATTEMPTS = 5
         private const val TOLERANCE_MS = 500L
         private const val JUST_STARTED_MS = 15_000L

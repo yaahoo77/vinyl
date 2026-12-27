@@ -32,12 +32,16 @@ class Login(
 
     private val progress = MutableStateFlow(Progress())
 
-    val state: Flow<LoginUi> = combine(isLoggedIn, progress) { loggedIn, progress ->
+    /** Nowa wersja może potrzebować zgód, o które poprzednia nie pytała; wtedy trzeba połączyć konto jeszcze raz. */
+    private val hasAllScopes = MutableStateFlow(prefs.getString(SCOPES, null) == SpotifyAuth.SCOPES)
+    private val isReady = combine(isLoggedIn, hasAllScopes) { loggedIn, hasAll -> loggedIn && hasAll }
+
+    val state: Flow<LoginUi> = combine(isReady, progress) { loggedIn, progress ->
         LoginUi(loggedIn, progress.isFinishing, progress.problem.takeUnless { loggedIn })
     }
 
     /** Kolejne połączenia konta w trakcie działania aplikacji. */
-    val connected: Flow<Unit> = isLoggedIn.distinctUntilChanged().drop(1).filter { it }.map {}
+    val connected: Flow<Unit> = isReady.distinctUntilChanged().drop(1).filter { it }.map {}
 
     fun start(context: Context) {
         val login = auth.newLogin()
@@ -60,7 +64,11 @@ class Login(
         scope.launch {
             val problem = try {
                 auth.finishLogin(callbackUrl, login)
-                forget()
+                prefs.edit {
+                    clear()
+                    putString(SCOPES, SpotifyAuth.SCOPES)
+                }
+                hasAllScopes.value = true
                 null
             } catch (e: LoginFailed) {
                 if (e.reason != LoginFailed.Reason.STATE_MISMATCH) forget()
@@ -83,10 +91,14 @@ class Login(
         return prefs.getString(VERIFIER, null)?.let { PendingLogin(state, it) }
     }
 
-    private fun forget() = prefs.edit { clear() }
+    private fun forget() = prefs.edit {
+        remove(STATE)
+        remove(VERIFIER)
+    }
 
     private companion object {
         const val STATE = "state"
         const val VERIFIER = "verifier"
+        const val SCOPES = "scopes"
     }
 }

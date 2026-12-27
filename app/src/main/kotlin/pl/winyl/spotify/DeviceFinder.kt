@@ -19,9 +19,12 @@ class DeviceFinder(
     private val local: LocalSpotify,
     private val openSpotify: () -> Boolean,
 ) {
-    /** Robi to samo co [find], ale zawczasu, póki ekran jest widoczny: z tła Android nie pozwoliłby otworzyć Spotify. */
+    /**
+     * Budzi Spotify zawczasu, póki ekran jest widoczny: z tła Android nie pozwoliłby go otworzyć. Gdy nie da się go
+     * obudzić, otwiera je nawet wtedy, gdy telefon jest na liście, bo tylko na ekranie zapyta o zgodę na sterowanie.
+     */
     suspend fun prepare(chosen: DeviceItem?) {
-        find(chosen) {}
+        if (chosen != null) onServer(chosen) else if (!local.wake()) open {}
     }
 
     /**
@@ -29,22 +32,30 @@ class DeviceFinder(
      * je otworzyć mimo to.
      */
     suspend fun find(chosen: DeviceItem?, reopen: Boolean = false, onOpeningSpotify: () -> Unit): String {
-        if (chosen != null) {
-            val devices = api.devices()
-            // Spotify nie gwarantuje stałych identyfikatorów, nazwa zmienia się rzadziej.
-            val device = devices.find { it.id == chosen.id } ?: devices.find { it.name == chosen.name }
-            return device?.id ?: throw SpotifyException.DeviceUnavailable()
-        }
+        if (chosen != null) return onServer(chosen)
         if (local.wake()) {
             local.becomeActive()
             return PhonePlayer.PHONE_ID
         }
-        if (!reopen) thisPhone(api.devices())?.let { return it.id }
+        val listed = if (reopen) null else thisPhone(api.devices())
+        return listed?.id ?: open(onOpeningSpotify)
+    }
+
+    private suspend fun onServer(chosen: DeviceItem): String {
+        val devices = api.devices()
+        // Spotify nie gwarantuje stałych identyfikatorów, nazwa zmienia się rzadziej.
+        val device = devices.find { it.id == chosen.id } ?: devices.find { it.name == chosen.name }
+        return device?.id ?: throw SpotifyException.DeviceUnavailable()
+    }
+
+    private suspend fun open(onOpeningSpotify: () -> Unit): String {
         if (!openSpotify()) throw SpotifyNotInstalled()
         onOpeningSpotify()
+        delay(RETRY_MS)
+        if (local.wake(askUser = true)) return PhonePlayer.PHONE_ID
         repeat(ATTEMPTS) {
-            delay(RETRY_MS)
             thisPhone(api.devices())?.let { return it.id }
+            delay(RETRY_MS)
         }
         throw SpotifyException.DeviceUnavailable()
     }

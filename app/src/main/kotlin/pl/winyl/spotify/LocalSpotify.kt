@@ -2,6 +2,7 @@ package pl.winyl.spotify
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.SystemClock
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
@@ -36,8 +37,11 @@ interface LocalSpotify {
     /** Głośność multimediów telefonu. */
     var volumePercent: Int
 
-    /** Budzi ją w tle. False, gdy się nie udało. Za pierwszym razem Spotify pyta użytkownika o zgodę. */
-    suspend fun wake(limitMs: Long = 20_000): Boolean
+    /**
+     * Budzi ją w tle. False, gdy się nie udało. [askUser]: Spotify może zapytać o zgodę na sterowanie, ale tylko
+     * wtedy, gdy samo jest na ekranie.
+     */
+    suspend fun wake(askUser: Boolean = false): Boolean
 
     /** Przenosi granie na ten telefon. */
     suspend fun becomeActive()
@@ -62,6 +66,7 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
     private val connecting = Mutex()
     private var remote: SpotifyAppRemote? = null
     private val mutableProblem = MutableStateFlow<String?>(null)
+    private var failedAtMs: Long? = null
 
     /** Dlaczego ostatnie budzenie się nie udało. */
     val problem: StateFlow<String?> = mutableProblem.asStateFlow()
@@ -75,18 +80,25 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
         }
 
-    override suspend fun wake(limitMs: Long): Boolean = withContext(Dispatchers.Main.immediate) {
+    override suspend fun wake(askUser: Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
         // Dwa połączenia naraz trzymałyby Spotify włączone aż do zamknięcia aplikacji.
-        connecting.withLock { remote?.isConnected == true || connect(limitMs) }
+        connecting.withLock {
+            when {
+                remote?.isConnected == true -> true
+                // Każda próba to kilka sekund ciszy, a przyczyna rzadko mija sama.
+                !askUser && failedAtMs.let { it != null && SystemClock.elapsedRealtime() - it < RETRY_MS } -> false
+                else -> connect(askUser)
+            }
+        }
     }
 
-    private suspend fun connect(limitMs: Long): Boolean {
-        release()
+    private suspend fun connect(askUser: Boolean): Boolean {
+        disconnect()
         val params = ConnectionParams.Builder(clientId)
             .setRedirectUri(SpotifyAuth.REDIRECT_URI)
-            .showAuthView(true)
+            .showAuthView(askUser)
             .build()
-        val failure = withTimeoutOrNull(limitMs) {
+        val failure = withTimeoutOrNull(if (askUser) ASK_LIMIT_MS else CONNECT_LIMIT_MS) {
             suspendCancellableCoroutine { waiting ->
                 SpotifyAppRemote.connect(app, params, object : Connector.ConnectionListener {
                     override fun onConnected(connected: SpotifyAppRemote) {
@@ -105,7 +117,8 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
                 })
             }
         } ?: "brak odpowiedzi"
-        Journal.add("budzenie Spotify: ${failure.ifEmpty { "ok" }}")
+        Journal.add("budzenie Spotify${if (askUser) " z pytaniem o zgodę" else ""}: ${failure.ifEmpty { "ok" }}")
+        failedAtMs = if (failure.isEmpty()) null else SystemClock.elapsedRealtime()
         mutableProblem.value = failure.ifEmpty { null }
         return failure.isEmpty()
     }
@@ -154,6 +167,11 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
     }
 
     override fun release() {
+        disconnect()
+        failedAtMs = null
+    }
+
+    private fun disconnect() {
         remote?.let(SpotifyAppRemote::disconnect)
         remote = null
     }
@@ -182,6 +200,9 @@ class AppRemote(private val app: Context, private val clientId: String) : LocalS
         }
 
     private companion object {
+        const val CONNECT_LIMIT_MS = 8_000L
+        const val ASK_LIMIT_MS = 30_000L
+        const val RETRY_MS = 60_000L
         const val ANSWER_LIMIT_MS = 5_000L
     }
 }

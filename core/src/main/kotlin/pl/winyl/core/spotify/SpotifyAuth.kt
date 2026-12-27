@@ -152,7 +152,13 @@ class SpotifyAuth(
 
     companion object {
         const val REDIRECT_URI = "winyl-spotify://callback"
-        private const val SCOPES = "user-read-playback-state user-modify-playback-state"
+
+        /**
+         * Zgoda na app-remote-control musi paść tutaj. Spotify pokazuje ją też samo, ale z tła, a to nowszy Android
+         * po cichu blokuje.
+         */
+        const val SCOPES = "user-read-playback-state user-modify-playback-state app-remote-control"
+
         private const val EXPIRY_MARGIN_MS = 60_000L
 
         internal fun codeChallenge(verifier: String): String =

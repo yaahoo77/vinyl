@@ -37,6 +37,16 @@ class DeviceFinderTest {
     }
 
     @Test
+    fun `bez zgody na sterowanie Spotify otwiera się i pyta, a potem już samo się budzi`() = runTest {
+        player.devices = listOf(device("p", "SM-1"))
+        val local = FakeLocalSpotify(willAgree = true)
+        finder(local = local).prepare(chosen = null)
+        assertEquals(1, opened)
+        assertEquals(PhonePlayer.PHONE_ID, finder(local = local).find(chosen = null) {})
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `gdy telefonu nie ma, otwiera Spotify i czeka, aż się pojawi`() = runTest {
         player.devices = emptyList()
         var isWaiting = false

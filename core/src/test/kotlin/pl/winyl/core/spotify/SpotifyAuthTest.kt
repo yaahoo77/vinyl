@@ -54,7 +54,7 @@ class SpotifyAuthTest {
         assertEquals(
             "https://accounts.spotify.com/authorize?client_id=klient&response_type=code" +
                 "&redirect_uri=winyl-spotify%3A%2F%2Fcallback&state=stan" +
-                "&scope=user-read-playback-state%20user-modify-playback-state" +
+                "&scope=user-read-playback-state%20user-modify-playback-state%20app-remote-control" +
                 "&code_challenge_method=S256&code_challenge=" + SpotifyAuth.codeChallenge("weryfikator"),
             url,
         )
